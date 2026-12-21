@@ -37,6 +37,7 @@ var _status_pill: PanelContainer = null
 var _nav_pill: PanelContainer = null
 var _bottom_strip: PanelContainer = null
 var _drawer_toggle: Button = null
+var _inspector_close_btn: Button = null
 var _overton_label: Label = null
 var _status_label: Label = null
 var _h_option: OptionButton = null
@@ -75,6 +76,7 @@ func build_chrome() -> void:
 	_build_bottom_strip()
 	_build_drawer_toggle()
 	_build_inset_lens()
+	_ensure_inspector_header_close()
 	_layout_for_drawer(false)
 
 
@@ -88,7 +90,8 @@ func set_drawer_open(is_open: bool, animate: bool = true) -> void:
 	var changed: bool = drawer_open != is_open
 	drawer_open = is_open
 	if _drawer_toggle:
-		_drawer_toggle.text = "Hide Inspector" if drawer_open else "Inspector"
+		_drawer_toggle.text = "Inspector"
+	_ensure_inspector_header_close()
 	_layout_for_drawer(drawer_open)
 	if changed:
 		drawer_toggled.emit(drawer_open)
@@ -126,6 +129,7 @@ func set_projection_readout(h_axis: String, v_axis: String, preset: String, over
 	# Bottom pill: Overton only — never duplicate top-right telemetry.
 	if _overton_label:
 		_overton_label.text = overton_text
+		_layout_bottom_strip()
 	if _inset_synced:
 		var pair_label: String = "%s × %s" % [h_axis, v_axis]
 		if preset == AxisProjectionScript.PRESET_SIGNAL_SCALE:
@@ -180,40 +184,45 @@ func get_state() -> Dictionary:
 func _layout_for_drawer(is_open: bool) -> void:
 	## Keep chrome clear of the floating inspector card (never overlap / clip).
 	var right_pad: float = INSPECTOR_MARGIN
-	var status_w: float = 340.0
 	if is_open:
 		right_pad = INSPECTOR_MARGIN + INSPECTOR_WIDTH + INSPECTOR_MARGIN
+	# Status pill only when drawer is closed — Inspector already shows the same line.
 	if _status_pill:
-		_status_pill.visible = true
-		_status_pill.offset_left = -right_pad - status_w
-		_status_pill.offset_right = -right_pad
+		_status_pill.visible = not is_open
+		_status_pill.offset_left = -INSPECTOR_MARGIN - 340.0
+		_status_pill.offset_right = -INSPECTOR_MARGIN
 		_status_pill.offset_top = 16.0
 		_status_pill.offset_bottom = 64.0
+	# Compact edge toggle only when closed; Hide lives in the Inspector header when open.
 	if _drawer_toggle:
-		if is_open:
-			_drawer_toggle.offset_left = -right_pad - 120.0
-			_drawer_toggle.offset_right = -right_pad
-		else:
-			_drawer_toggle.offset_left = -132.0
-			_drawer_toggle.offset_right = -16.0
+		_drawer_toggle.visible = not is_open
+		_drawer_toggle.offset_left = -132.0
+		_drawer_toggle.offset_right = -16.0
 		_drawer_toggle.offset_top = -18.0
 		_drawer_toggle.offset_bottom = 18.0
+	if _inspector_close_btn and is_instance_valid(_inspector_close_btn):
+		_inspector_close_btn.visible = is_open
 	if _inset_root:
-		var inset_right: float = right_pad if is_open else INSPECTOR_MARGIN
-		_inset_root.offset_left = -inset_right - INSET_W
-		_inset_root.offset_right = -inset_right
+		_inset_root.offset_left = -right_pad - INSET_W
+		_inset_root.offset_right = -right_pad
 		_inset_root.offset_top = -INSPECTOR_MARGIN - INSET_H
 		_inset_root.offset_bottom = -INSPECTOR_MARGIN
-	if _bottom_strip:
-		# Keep Overton pill centred in the remaining canvas (left of inspector).
-		var half_w: float = 280.0
-		var shift: float = 0.0
-		if is_open:
-			shift = -(INSPECTOR_WIDTH + INSPECTOR_MARGIN) * 0.5
-		_bottom_strip.offset_left = -half_w + shift
-		_bottom_strip.offset_right = half_w + shift
-		_bottom_strip.offset_top = -64.0
-		_bottom_strip.offset_bottom = -16.0
+	_layout_bottom_strip()
+
+
+func _layout_bottom_strip() -> void:
+	## Left-aligned Overton pill — never collide with bottom-right Live Inset Lens.
+	if _bottom_strip == null:
+		return
+	_bottom_strip.anchor_left = 0.0
+	_bottom_strip.anchor_right = 0.0
+	_bottom_strip.anchor_top = 1.0
+	_bottom_strip.anchor_bottom = 1.0
+	_bottom_strip.offset_left = 16.0
+	_bottom_strip.offset_bottom = -16.0
+	_bottom_strip.offset_top = -56.0
+	var min_w: float = _bottom_strip.get_combined_minimum_size().x
+	_bottom_strip.offset_right = 16.0 + maxf(min_w, 160.0)
 
 
 func _build_top_bar() -> void:
@@ -322,16 +331,13 @@ func _build_bottom_strip() -> void:
 	_bottom_strip.name = "BottomStrip"
 	_bottom_strip.mouse_filter = Control.MOUSE_FILTER_STOP
 	_bottom_strip.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(14))
-	_bottom_strip.anchor_left = 0.5
-	_bottom_strip.anchor_top = 1.0
-	_bottom_strip.anchor_right = 0.5
-	_bottom_strip.anchor_bottom = 1.0
 	_chrome.add_child(_bottom_strip)
 	_overton_label = Label.new()
 	_overton_label.text = "Overton · (none) · depth 0"
-	_overton_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_overton_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_overton_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
 	_bottom_strip.add_child(_overton_label)
+	_layout_bottom_strip()
 
 
 func _build_drawer_toggle() -> void:
@@ -344,6 +350,38 @@ func _build_drawer_toggle() -> void:
 	_drawer_toggle.anchor_bottom = 0.5
 	_drawer_toggle.pressed.connect(toggle_drawer)
 	_chrome.add_child(_drawer_toggle)
+
+
+func _ensure_inspector_header_close() -> void:
+	## Place Hide inside the Inspector card header (not floating over the 3D canvas).
+	if host == null:
+		return
+	if _inspector_close_btn != null and is_instance_valid(_inspector_close_btn):
+		return
+	var vbox: VBoxContainer = host.find_child("InspectorVBox", true, false) as VBoxContainer
+	if vbox == null:
+		return
+	var existing: Node = vbox.get_node_or_null("InspectorHeaderRow")
+	if existing != null:
+		_inspector_close_btn = existing.get_node_or_null("HideInspectorButton") as Button
+		if _inspector_close_btn and not _inspector_close_btn.pressed.is_connected(toggle_drawer):
+			_inspector_close_btn.pressed.connect(toggle_drawer)
+		return
+	var header: Label = vbox.get_node_or_null("Header") as Label
+	var row := HBoxContainer.new()
+	row.name = "InspectorHeaderRow"
+	row.add_theme_constant_override("separation", 8)
+	vbox.add_child(row)
+	vbox.move_child(row, 0)
+	if header != null:
+		header.reparent(row)
+		header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspector_close_btn = Button.new()
+	_inspector_close_btn.name = "HideInspectorButton"
+	_inspector_close_btn.text = "Hide"
+	_inspector_close_btn.focus_mode = Control.FOCUS_NONE
+	_inspector_close_btn.pressed.connect(toggle_drawer)
+	row.add_child(_inspector_close_btn)
 
 
 func _build_inset_lens() -> void:

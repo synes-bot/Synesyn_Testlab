@@ -916,8 +916,7 @@ func select_closure(closure_id: String) -> void:
 		_lineage_button.disabled = _selected_closure_id.is_empty()
 	_update_inspector(get_weight(_selected_closure_id))
 	_refresh_axis_labels()
-	if not _selected_closure_id.is_empty():
-		_set_inspector_drawer(true)
+	# Do not auto-open the Inspector — only explicit toggle / WGT rail opens it.
 
 
 func _on_grid_mode_pressed() -> void:

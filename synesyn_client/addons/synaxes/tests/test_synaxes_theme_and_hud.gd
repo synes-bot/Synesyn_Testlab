@@ -124,7 +124,10 @@ func _test_hud_layout_offsets() -> bool:
 	if status == null or inset == null or bottom == null:
 		host.queue_free()
 		return false
-	# Closed: status/inset hug the right edge with 16px margin.
+	# Closed: status visible at top-right; inset hugs right edge; Overton left-aligned.
+	if not status.visible:
+		host.queue_free()
+		return false
 	if absf(status.offset_right + 16.0) > 0.5:
 		host.queue_free()
 		return false
@@ -132,6 +135,9 @@ func _test_hud_layout_offsets() -> bool:
 		host.queue_free()
 		return false
 	if absf(inset.offset_left + 16.0 + 320.0) > 0.5:
+		host.queue_free()
+		return false
+	if absf(bottom.offset_left - 16.0) > 0.5 or absf(bottom.anchor_left) > 0.001:
 		host.queue_free()
 		return false
 	# Telemetry must not appear in the Overton bottom pill.
@@ -146,12 +152,22 @@ func _test_hud_layout_offsets() -> bool:
 	if overton_label == null or str(overton_label.text).find("8 closures") >= 0:
 		host.queue_free()
 		return false
+	var drawer_toggle: Button = host.find_child("DrawerToggle", true, false) as Button
+	if drawer_toggle == null or not drawer_toggle.visible:
+		host.queue_free()
+		return false
 	hud.set_drawer_open(true, false)
-	# Open: inset shifts left of the 340px inspector + margins (16+340+16=372).
+	# Open: status + edge toggle hidden; inset clears the inspector card.
+	if status.visible:
+		host.queue_free()
+		return false
+	if drawer_toggle.visible:
+		host.queue_free()
+		return false
 	if absf(inset.offset_right + 372.0) > 0.5:
 		host.queue_free()
 		return false
-	if absf(status.offset_right + 372.0) > 0.5:
+	if absf(bottom.offset_left - 16.0) > 0.5:
 		host.queue_free()
 		return false
 	host.queue_free()
