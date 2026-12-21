@@ -1,0 +1,310 @@
+@tool
+extends RefCounted
+## Shared 3D node builders / materials for the four-axis sandbox (ADR 0035–0038).
+
+class_name SandboxVisuals
+
+const WeightVectorEngineScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/weight_vector_engine.gd"
+)
+
+
+static func dominant_color(dominant: String) -> Color:
+	match dominant:
+		WeightVectorEngineScript.FACTOR_PROVENANCE:
+			return Color(0.18, 0.28, 0.62)  # deep indigo / slate blue
+		WeightVectorEngineScript.FACTOR_ADMISSIBILITY:
+			return Color(0.05, 0.48, 0.42)  # deep teal / emerald
+		WeightVectorEngineScript.FACTOR_RELATIONAL:
+			return Color(0.48, 0.18, 0.52)  # deep plum / violet
+		_:
+			return Color(0.32, 0.34, 0.4)
+
+
+static func body_material(visual_state: String, magnitude: float, dominant: String) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	if visual_state == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED:
+		material.albedo_color = Color(0.42, 0.14, 0.12, 0.28)
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return material
+	var base: Color = dominant_color(dominant)
+	base.a = 0.9
+	material.albedo_color = base.lightened(0.08 * (1.0 - magnitude))
+	material.emission_enabled = true
+	material.emission = base
+	material.emission_energy = 0.2 + magnitude * 1.1
+	material.metallic = 0.2
+	material.roughness = 0.45
+	return material
+
+
+static func halo_material(visual_state: String, dominant: String, override_delta: float) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	var tint: Color = dominant_color(dominant)
+	if visual_state == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED:
+		material.albedo_color = Color(0.32, 0.28, 0.3, 0.45)
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return material
+	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED:
+		var amber: Color = Color(0.78, 0.48, 0.12, 0.95) if override_delta >= 0.0 else Color(0.72, 0.28, 0.18, 0.95)
+		material.albedo_color = amber
+		material.emission_enabled = true
+		material.emission = amber
+		material.emission_energy = 0.85
+		material.roughness = 0.3
+		return material
+	tint.a = 0.5
+	material.albedo_color = tint
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.emission_enabled = true
+	material.emission = tint
+	material.emission_energy = 0.3
+	return material
+
+
+static func make_chunk_node(entity: Dictionary, index: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Chunk_%d" % index
+	var angle: float = float(index) * 0.85
+	var radius: float = 2.5 + float(index % 4) * 0.65
+	root.position = Vector3(cos(angle) * radius, 0.35, sin(angle) * radius)
+	var mag: float = float(entity.get("effective_magnitude", 0.4))
+	var member_count: int = int(entity.get("member_count", entity.get("count", 2)))
+	var envelope_r: float = 0.55 + mag * 0.55 + float(mini(member_count, 8)) * 0.06
+	var envelope := MeshInstance3D.new()
+	envelope.name = "ClusterEnvelope"
+	var sphere := SphereMesh.new()
+	sphere.radius = envelope_r
+	sphere.height = envelope_r * 2.0
+	envelope.mesh = sphere
+	var env_mat := StandardMaterial3D.new()
+	env_mat.albedo_color = Color(0.22, 0.28, 0.48, 0.22)
+	env_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	env_mat.emission_enabled = true
+	env_mat.emission = Color(0.2, 0.26, 0.45)
+	env_mat.emission_energy = 0.25 + mag * 0.55
+	env_mat.roughness = 0.7
+	envelope.material_override = env_mat
+	root.add_child(envelope)
+	var ring := MeshInstance3D.new()
+	ring.name = "ClusterRing"
+	var ring_mesh := SphereMesh.new()
+	ring_mesh.radius = envelope_r + 0.12
+	ring_mesh.height = ring_mesh.radius * 2.0
+	ring.mesh = ring_mesh
+	ring.scale = Vector3(1.0, 0.16, 1.0)
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.albedo_color = Color(0.18, 0.22, 0.4, 0.55)
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = ring_mat
+	root.add_child(ring)
+	var label := Label3D.new()
+	label.text = str(entity.get("badge", "chunk"))
+	label.font_size = 26
+	label.outline_size = 8
+	label.modulate = Color(0.12, 0.14, 0.22, 1.0)
+	label.outline_modulate = Color(1, 1, 1, 0.85)
+	label.pixel_size = 0.01
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = Vector3(0.0, envelope_r + 0.35, 0.0)
+	root.add_child(label)
+	var pick := StaticBody3D.new()
+	pick.name = "PickBody"
+	pick.collision_layer = 1
+	pick.input_ray_pickable = true
+	var shape := CollisionShape3D.new()
+	var sphere_shape := SphereShape3D.new()
+	sphere_shape.radius = envelope_r
+	shape.shape = sphere_shape
+	pick.add_child(shape)
+	pick.set_meta("entity", entity)
+	pick.set_meta("closure_id", "")
+	root.add_child(pick)
+	return root
+
+
+static func make_closure_node(
+	closure_id: String,
+	weight: Dictionary,
+	node_position: Vector3,
+	dimmed: bool = false
+) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Closure_%s" % closure_id
+	root.position = node_position
+	var effective: Dictionary = weight.get("effective", {}) if typeof(weight.get("effective", {})) == TYPE_DICTIONARY else {}
+	var magnitude: float = float(effective.get("magnitude", 0.0))
+	if dimmed:
+		magnitude *= 0.45
+	var visual_state: String = str(weight.get("visual_state", WeightVectorEngineScript.VISUAL_PROVISIONAL))
+	var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
+	var dominant: String = str(provisional.get("dominant_factor", WeightVectorEngineScript.FACTOR_NONE))
+
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.28 + magnitude * 0.45
+	sphere.height = sphere.radius * 2.0
+	body.mesh = sphere
+	body.material_override = body_material(visual_state, magnitude, dominant)
+	root.add_child(body)
+
+	var halo := MeshInstance3D.new()
+	halo.name = "Halo"
+	var ring := SphereMesh.new()
+	ring.radius = sphere.radius + 0.16
+	ring.height = ring.radius * 2.0
+	halo.mesh = ring
+	halo.scale = Vector3(1.0, 0.18, 1.0)
+	halo.material_override = halo_material(visual_state, dominant, float(effective.get("override_delta", 0.0)))
+	root.add_child(halo)
+
+	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED:
+		var tick := MeshInstance3D.new()
+		tick.name = "DeltaTick"
+		var box := BoxMesh.new()
+		var delta: float = float(effective.get("override_delta", 0.0))
+		box.size = Vector3(0.08, 0.08, 0.35 + absf(delta) * 0.4)
+		tick.mesh = box
+		tick.position = Vector3(sphere.radius + 0.35, 0.0, 0.0)
+		var tick_mat := StandardMaterial3D.new()
+		tick_mat.albedo_color = Color(0.78, 0.48, 0.12) if delta >= 0.0 else Color(0.72, 0.28, 0.18)
+		tick_mat.emission_enabled = true
+		tick_mat.emission = tick_mat.albedo_color
+		tick_mat.emission_energy = 0.8
+		tick.material_override = tick_mat
+		root.add_child(tick)
+
+	var label := Label3D.new()
+	label.name = "Label"
+	label.text = closure_id
+	label.font_size = 28
+	label.outline_size = 6
+	label.pixel_size = 0.01
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = Vector3(0.0, sphere.radius + 0.55, 0.0)
+	root.add_child(label)
+
+	var body_pick := StaticBody3D.new()
+	body_pick.name = "PickBody"
+	body_pick.collision_layer = 1
+	body_pick.input_ray_pickable = true
+	var shape := CollisionShape3D.new()
+	var sphere_shape := SphereShape3D.new()
+	sphere_shape.radius = sphere.radius
+	shape.shape = sphere_shape
+	body_pick.add_child(shape)
+	body_pick.set_meta("closure_id", closure_id)
+	root.add_child(body_pick)
+	return root
+
+
+static func make_quarantine_node(closure_id: String, node_position: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Excluded_%s" % closure_id
+	root.position = node_position
+	var body := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.38
+	sphere.height = 0.76
+	body.mesh = sphere
+	body.material_override = body_material(WeightVectorEngineScript.VISUAL_HARD_EXCLUDED, 0.2, "")
+	root.add_child(body)
+	var ring := MeshInstance3D.new()
+	var ring_mesh := SphereMesh.new()
+	ring_mesh.radius = 0.52
+	ring_mesh.height = 1.04
+	ring.mesh = ring_mesh
+	ring.scale = Vector3(1.0, 0.14, 1.0)
+	ring.material_override = halo_material(WeightVectorEngineScript.VISUAL_HARD_EXCLUDED, "", 0.0)
+	root.add_child(ring)
+	var label := Label3D.new()
+	label.text = "[EXCLUDED] %s" % closure_id
+	label.font_size = 22
+	label.outline_size = 6
+	label.modulate = Color(0.45, 0.12, 0.1, 1.0)
+	label.outline_modulate = Color(1, 1, 1, 0.7)
+	label.pixel_size = 0.01
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = Vector3(0.0, 0.85, 0.0)
+	root.add_child(label)
+	var pick := StaticBody3D.new()
+	pick.name = "PickBody"
+	pick.collision_layer = 1
+	pick.input_ray_pickable = true
+	var shape := CollisionShape3D.new()
+	var sphere_shape := SphereShape3D.new()
+	sphere_shape.radius = 0.4
+	shape.shape = sphere_shape
+	pick.add_child(shape)
+	pick.set_meta("closure_id", closure_id)
+	root.add_child(pick)
+	return root
+
+
+static func orient_bar_safe(bar: MeshInstance3D, from_pos: Vector3, to_pos: Vector3) -> void:
+	if from_pos.distance_to(to_pos) < 0.001:
+		return
+	var direction: Vector3 = (to_pos - from_pos).normalized()
+	var up_axis: Vector3 = Vector3.UP
+	if absf(direction.dot(up_axis)) > 0.98:
+		up_axis = Vector3.RIGHT
+	bar.look_at_from_position(from_pos, to_pos, up_axis)
+
+
+static func make_tension_bar(from_pos: Vector3, ghost_to: Vector3) -> Array:
+	## Returns [bar MeshInstance3D, endpoint tick MeshInstance3D].
+	var mid: Vector3 = (from_pos + ghost_to) * 0.5
+	var dist: float = from_pos.distance_to(ghost_to)
+	var ghost := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.055, 0.055, maxf(dist, 0.05))
+	ghost.mesh = box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.28, 0.3, 0.42, 0.6)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ghost.material_override = mat
+	orient_bar_safe(ghost, mid, ghost_to)
+	var tick := MeshInstance3D.new()
+	var tick_mesh := SphereMesh.new()
+	tick_mesh.radius = 0.1
+	tick_mesh.height = 0.2
+	tick.mesh = tick_mesh
+	tick.position = ghost_to
+	var tick_mat := StandardMaterial3D.new()
+	tick_mat.albedo_color = Color(0.22, 0.24, 0.38, 0.7)
+	tick_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tick_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tick.material_override = tick_mat
+	return [ghost, tick]
+
+
+static func ensure_reference_axes(world_root: Node3D) -> void:
+	if world_root == null or world_root.has_node("ReferenceAxes"):
+		return
+	var axes := Node3D.new()
+	axes.name = "ReferenceAxes"
+	world_root.add_child(axes)
+	_add_axis_bar(axes, Vector3(24.0, 0.01, 0.02), Vector3.ZERO, Color(0.55, 0.58, 0.62, 0.28))
+	_add_axis_bar(axes, Vector3(0.02, 8.0, 0.02), Vector3(0.0, 4.0, 0.0), Color(0.52, 0.55, 0.6, 0.22))
+	_add_axis_bar(axes, Vector3(0.02, 0.01, 24.0), Vector3.ZERO, Color(0.55, 0.58, 0.62, 0.28))
+
+
+static func _add_axis_bar(parent_node: Node3D, size: Vector3, bar_position: Vector3, tint: Color) -> void:
+	var bar := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	bar.mesh = box
+	bar.position = bar_position
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bar.material_override = mat
+	parent_node.add_child(bar)

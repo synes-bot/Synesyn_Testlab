@@ -13,7 +13,6 @@ const ANCHOR_KEEP := 3
 
 static func aggregate_focus_frame(
 	weighted_closures: Array,
-	*,
 	occupancy_cells: Array = [],
 	prefix_row: Array = [],
 	prefix_col: Array = [],

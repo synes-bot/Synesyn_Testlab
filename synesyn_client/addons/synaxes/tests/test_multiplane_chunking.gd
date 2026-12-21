@@ -98,12 +98,12 @@ func _test_hard_excluded_quarantine() -> bool:
 		_weight_item("clo_b", 0.8),
 		_weight_item("clo_x", 0.95, true),
 	]
-	var hidden: Dictionary = ChunkAggregatorScript.aggregate_focus_frame(items, show_gated=false)
+	var hidden: Dictionary = ChunkAggregatorScript.aggregate_focus_frame(items, [], [], [], false)
 	if int(hidden.get("total_synthesis", -1)) != 2:
 		return false
 	if int(hidden.get("quarantined_count", -1)) != 0:
 		return false
-	var shown: Dictionary = ChunkAggregatorScript.aggregate_focus_frame(items, show_gated=true)
+	var shown: Dictionary = ChunkAggregatorScript.aggregate_focus_frame(items, [], [], [], true)
 	if int(shown.get("quarantined_count", -1)) != 1:
 		return false
 	return true

@@ -29,7 +29,7 @@ func configure(plane_count_in: int = DEFAULT_PLANE_COUNT, hysteresis_in: float =
 	_sync_plane_from_z(true)
 
 
-func set_z_scale(value: float, *, emit_signal_now: bool = true) -> void:
+func set_z_scale(value: float, emit_signal_now: bool = true) -> void:
 	target_z = clampf(value, 0.0, 1.0)
 	z_scale = target_z
 	_sync_plane_from_z(emit_signal_now)

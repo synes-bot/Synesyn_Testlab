@@ -396,19 +396,6 @@ func closure_occupancy_window(spec: Dictionary) -> Dictionary:
 			body[key] = spec[key]
 	return await _post_json(base_url.rstrip("/") + "/closure/occupancy/window", body)
 
-func closure_collapse(index: int, seed_spec: Dictionary = {}, depth: int = 3) -> Dictionary:
-	var body := {
-		"index": int(index),
-		"depth": int(depth),
-		"lexicon": str(seed_spec.get("lexicon", "ifa_odu")),
-		"family": str(seed_spec.get("family", "primary")),
-	}
-	if seed_spec.has("seed_matrix"):
-		body["seed_matrix"] = seed_spec["seed_matrix"]
-	if seed_spec.has("symbols"):
-		body["symbols"] = seed_spec["symbols"]
-	return await _post_json(base_url.rstrip("/") + "/closure/collapse", body)
-
 func closure_reanchor(spec: Dictionary) -> Dictionary:
 	## ADR-0037 / Lever 4: spawn fresh expansion with parent-anchor provenance.
 	var body := {
@@ -914,9 +901,40 @@ func closure_field(lexicon: String = "ifa_odu", family: String = "", depth: int 
 	var payload := _closure_seed_payload(lexicon, family, depth, seed_matrix, symbols)
 	return await _post_json(base_url.rstrip("/") + "/closure/field", payload)
 
-func closure_collapse(index: int, lexicon: String = "ifa_odu", family: String = "", depth: int = 3, seed_matrix: Array = [], symbols: Array = []) -> Dictionary:
-	var payload := _closure_seed_payload(lexicon, family, depth, seed_matrix, symbols)
-	payload["index"] = int(index)
+func closure_collapse(
+	index: int,
+	seed_spec_or_lexicon: Variant = "ifa_odu",
+	depth_or_family: Variant = "",
+	maybe_depth: Variant = 3,
+	seed_matrix: Array = [],
+	symbols: Array = []
+) -> Dictionary:
+	## Canonical collapse: accepts either a seed_spec Dictionary (SynAxes) or
+	## lexicon/family/depth positional args (SynPunkt / legacy callers).
+	var payload: Dictionary = {}
+	if typeof(seed_spec_or_lexicon) == TYPE_DICTIONARY:
+		var seed_spec: Dictionary = seed_spec_or_lexicon
+		var depth_i: int = 3
+		if typeof(depth_or_family) == TYPE_INT or typeof(depth_or_family) == TYPE_FLOAT:
+			depth_i = int(depth_or_family)
+		else:
+			depth_i = int(seed_spec.get("depth", 3))
+		payload = {
+			"index": int(index),
+			"depth": depth_i,
+			"lexicon": str(seed_spec.get("lexicon", "ifa_odu")),
+			"family": str(seed_spec.get("family", "primary")),
+		}
+		if seed_spec.has("seed_matrix"):
+			payload["seed_matrix"] = seed_spec["seed_matrix"]
+		if seed_spec.has("symbols"):
+			payload["symbols"] = seed_spec["symbols"]
+	else:
+		var lexicon: String = str(seed_spec_or_lexicon)
+		var family: String = str(depth_or_family)
+		var depth_i2: int = int(maybe_depth) if maybe_depth != null else 3
+		payload = _closure_seed_payload(lexicon, family, depth_i2, seed_matrix, symbols)
+		payload["index"] = int(index)
 	return await _post_json(base_url.rstrip("/") + "/closure/collapse", payload)
 
 func closure_twin(index: int, lexicon: String = "ifa_odu", family: String = "", depth: int = 3, seed_matrix: Array = [], symbols: Array = []) -> Dictionary:

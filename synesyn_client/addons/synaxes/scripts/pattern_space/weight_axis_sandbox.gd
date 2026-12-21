@@ -29,6 +29,9 @@ const ProxistanceOperatorScript = preload(
 const DualGridControllerScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/dual_grid_controller.gd"
 )
+const SandboxVisualsScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_visuals.gd"
+)
 
 signal weight_updated(closure_id: String, weight: Dictionary)
 signal override_committed(closure_id: String, ascription: Dictionary)
@@ -37,32 +40,33 @@ signal focal_plane_changed(plane_idx: int, z_scale: float)
 signal stance_changed(stance: Dictionary)
 signal reanchor_committed(provenance: Dictionary)
 
-@onready var _viewport: SubViewport = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport
-@onready var _world_root: Node3D = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport/WorldRoot
-@onready var _node_container: Node3D = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport/WorldRoot/NodeContainer
-@onready var _camera: Camera3D = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport/WorldRoot/Camera3D
-@onready var _floor_plane: MeshInstance3D = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport/WorldRoot/FloorPlane
-@onready var _audit_toggle: CheckButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/AuditLensToggle
-@onready var _status_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/StatusLabel
-@onready var _overton_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/OvertonLabel
-@onready var _reanchor_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ReanchorButton
-@onready var _t_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/TAxisLabel
-@onready var _t_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/TAxisSlider
-@onready var _y_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/YAxisLabel
-@onready var _y_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/YAxisSlider
-@onready var _z_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ZScaleLabel
-@onready var _z_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ZScaleSlider
-@onready var _grid_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/GridModeLabel
-@onready var _grid_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/GridModeButton
-@onready var _oscillate_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ProxistanceRow/OscillateButton
-@onready var _lineage_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ProxistanceRow/LineageButton
-@onready var _selection_title: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/SelectionTitle
-@onready var _component_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ComponentBreakdown
-@onready var _rules_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/RuleReasons
-@onready var _magnitude_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/OverrideRow/MagnitudeSlider
-@onready var _rationale_edit: TextEdit = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/RationaleEdit
-@onready var _override_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/OverrideRow/OverrideButton
-@onready var _revert_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/OverrideRow/RevertButton
+@onready var _viewport: SubViewport = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport
+@onready var _world_root: Node3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot
+@onready var _node_container: Node3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/NodeContainer
+@onready var _camera: Camera3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/Camera3D
+@onready var _floor_plane: MeshInstance3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/FloorPlane
+@onready var _overton_hud_label: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/OvertonHudLabel
+@onready var _audit_toggle: CheckButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/AuditLensToggle
+@onready var _status_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/StatusLabel
+@onready var _overton_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OvertonLabel
+@onready var _reanchor_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ReanchorButton
+@onready var _t_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/TAxisLabel
+@onready var _t_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/TAxisSlider
+@onready var _y_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/YAxisLabel
+@onready var _y_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/YAxisSlider
+@onready var _z_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ZScaleLabel
+@onready var _z_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ZScaleSlider
+@onready var _grid_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/GridModeLabel
+@onready var _grid_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/GridModeButton
+@onready var _oscillate_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProxistanceRow/OscillateButton
+@onready var _lineage_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProxistanceRow/LineageButton
+@onready var _selection_title: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/SelectionTitle
+@onready var _component_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ComponentBreakdown
+@onready var _rules_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/RuleReasons
+@onready var _magnitude_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow/MagnitudeSlider
+@onready var _rationale_edit: TextEdit = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/RationaleEdit
+@onready var _override_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow/OverrideButton
+@onready var _revert_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow/RevertButton
 
 var hub: Object = null
 var actor_id: String = "local_user"
@@ -121,6 +125,7 @@ func _ready() -> void:
 		_oscillate_button.pressed.connect(_on_oscillate_pressed)
 	if _lineage_button:
 		_lineage_button.pressed.connect(_on_lineage_pressed)
+	SandboxVisualsScript.ensure_reference_axes(_world_root)
 	_update_inspector(null)
 	_refresh_axis_labels()
 	_apply_camera()
@@ -199,7 +204,7 @@ func load_closure_ids(closure_ids: Array) -> Dictionary:
 		if hub.has_method("stfx_store_list_ascriptions"):
 			listed = await hub.stfx_store_list_ascriptions(cid, "weight_override")
 		ascriptions_map[cid] = listed.get("ascriptions", []) if typeof(listed.get("ascriptions", [])) == TYPE_ARRAY else []
-	return apply_signal_fixtures(signals_list, ascriptions_map)
+	return await apply_signal_fixtures(signals_list, ascriptions_map)
 
 
 func apply_signal_fixtures(signals_list: Array, ascriptions_map: Dictionary = {}) -> Dictionary:
@@ -345,12 +350,18 @@ func _refresh_axis_labels() -> void:
 		_y_label.text = "Y %.2f (%s) · Distal / Deep" % [y_off, NavStanceScript.y_pole_label(y_off)]
 	if _grid_label:
 		_grid_label.text = "Grid: %s" % str(_stance.get("grid_mode", NavStanceScript.GRID_CLOSURE_MAP))
+	var anchor_id: String = str(_overton.get("anchor_id", "")).strip_edges()
+	if anchor_id.is_empty():
+		anchor_id = "(none)"
+	var depth_i: int = int(_overton.get("reanchor_depth", 0))
+	var fp: String = str(_overton.get("seed_fingerprint", "")).strip_edges()
+	var overton_text: String = "Window of Overton · %s · depth %d" % [anchor_id, depth_i]
+	if not fp.is_empty():
+		overton_text += " · fp=%s" % fp.substr(0, 12)
 	if _overton_label:
-		_overton_label.text = "Window of Overton · %s · depth %d · fp=%s" % [
-			str(_overton.get("anchor_id", "(none)")),
-			int(_overton.get("reanchor_depth", 0)),
-			str(_overton.get("seed_fingerprint", "")).substr(0, 12),
-		]
+		_overton_label.text = overton_text
+	if _overton_hud_label:
+		_overton_hud_label.text = "Overton  ·  %s  ·  depth %d" % [anchor_id, depth_i]
 
 
 func _on_z_slider_changed(value: float) -> void:
@@ -417,10 +428,10 @@ func _rebuild_visuals() -> void:
 		weighted.append(w_item)
 	_focus_frame = ChunkAggregatorScript.aggregate_focus_frame(
 		weighted,
-		occupancy_cells=_occupancy_cells,
-		prefix_row=_prefix_row,
-		prefix_col=_prefix_col,
-		show_gated=_show_gated
+		_occupancy_cells,
+		_prefix_row,
+		_prefix_col,
+		_show_gated
 	)
 	var entities: Array = _focus_frame.get("entities", []) if typeof(_focus_frame.get("entities", [])) == TYPE_ARRAY else []
 	var index: int = 0
@@ -433,13 +444,29 @@ func _rebuild_visuals() -> void:
 		var key: String = str(entity.get("closure_id", "chunk_%d" % index))
 		_visual_nodes[key] = node
 		index += 1
+	# Audit Lens: render quarantined ADR 0016 closures as vermilion/charcoal nebulae.
+	if _show_gated:
+		var quarantined: Array = _focus_frame.get("quarantined", []) if typeof(_focus_frame.get("quarantined", [])) == TYPE_ARRAY else []
+		for q_any in quarantined:
+			if typeof(q_any) != TYPE_DICTIONARY:
+				continue
+			var q_weight: Dictionary = q_any
+			var q_cid: String = str(q_weight.get("closure_id", "")).strip_edges()
+			if q_cid.is_empty() or _visual_nodes.has(q_cid):
+				continue
+			var nebula: Node3D = _make_quarantine_node(q_cid, q_weight, index)
+			_node_container.add_child(nebula)
+			_visual_nodes["excluded_%s" % q_cid] = nebula
+			index += 1
 	# Cross-plane salience bleed for Maximum-weight closures not in focus frame.
 	if _rig != null:
 		for cid_any in _weights_by_id.keys():
 			var cid: String = String(cid_any)
-			if _visual_nodes.has(cid):
+			if _visual_nodes.has(cid) or _visual_nodes.has("excluded_%s" % cid):
 				continue
 			var weight: Dictionary = _weights_by_id[cid]
+			if WindowOfOvertonScript.is_forbidden_nebula(weight):
+				continue
 			var effective: Dictionary = weight.get("effective", {}) if typeof(weight.get("effective", {})) == TYPE_DICTIONARY else {}
 			var mag: float = float(effective.get("magnitude", 0.0))
 			if _rig.should_salience_bleed(mag, 1):
@@ -511,23 +538,14 @@ func _draw_dual_tension_ghosts() -> void:
 		if typeof(tension_any) != TYPE_DICTIONARY:
 			continue
 		var tension: Dictionary = tension_any
-		var from_pos: Vector3 = tension.get("from_pos", Vector3.ZERO)
-		var to_pos: Vector3 = tension.get("to_pos", Vector3.ZERO)
-		var mid: Vector3 = (from_pos + to_pos) * 0.5
-		var ghost := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(0.06, 0.06, from_pos.distance_to(to_pos))
-		ghost.mesh = box
-		ghost.position = mid
-		if from_pos.distance_to(to_pos) > 0.001:
-			ghost.look_at(to_pos, Vector3.UP)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.55, 0.55, 0.6, 0.35)
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		ghost.material_override = mat
-		_node_container.add_child(ghost)
-		_tension_nodes.append(ghost)
+		var parts: Array = SandboxVisualsScript.make_tension_bar(
+			tension.get("from_pos", Vector3.ZERO),
+			tension.get("ghost_to", tension.get("to_pos", Vector3.ZERO))
+		)
+		for part_any in parts:
+			var part: MeshInstance3D = part_any
+			_node_container.add_child(part)
+			_tension_nodes.append(part)
 
 
 func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
@@ -535,177 +553,24 @@ func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
 		var cid: String = str(entity.get("closure_id", ""))
 		var weight: Dictionary = entity.get("weight", {}) if typeof(entity.get("weight", {})) == TYPE_DICTIONARY else get_weight(cid)
 		return _make_closure_node(cid, weight, index)
-	# Manifold summary chunk
-	var root := Node3D.new()
-	root.name = "Chunk_%d" % index
-	var angle: float = float(index) * 0.85
-	var radius: float = 2.5 + float(index % 4) * 0.65
-	root.position = Vector3(cos(angle) * radius, 0.35, sin(angle) * radius)
-	var body := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	var mag: float = float(entity.get("effective_magnitude", 0.4))
-	box.size = Vector3(0.7 + mag * 0.4, 0.35, 0.7 + mag * 0.4)
-	body.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.75, 0.78, 0.85, 0.85)
-	mat.emission_enabled = true
-	mat.emission = Color(0.55, 0.6, 0.75)
-	mat.emission_energy = 0.35 + mag
-	body.material_override = mat
-	root.add_child(body)
-	var label := Label3D.new()
-	label.text = str(entity.get("badge", "chunk"))
-	label.font_size = 26
-	label.outline_size = 6
-	label.pixel_size = 0.01
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = Vector3(0.0, 0.55, 0.0)
-	root.add_child(label)
-	var pick := StaticBody3D.new()
-	pick.name = "PickBody"
-	pick.collision_layer = 1
-	pick.input_ray_pickable = true
-	var shape := CollisionShape3D.new()
-	var box_shape := BoxShape3D.new()
-	box_shape.size = box.size
-	shape.shape = box_shape
-	pick.add_child(shape)
-	pick.set_meta("entity", entity)
-	pick.set_meta("closure_id", "")
-	root.add_child(pick)
-	return root
+	return SandboxVisualsScript.make_chunk_node(entity, index)
 
 
 func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> Node3D:
-	var root := Node3D.new()
-	root.name = "Closure_%s" % closure_id
-	root.position = _resolved_node_position(closure_id, index)
-
-	var effective: Dictionary = weight.get("effective", {}) if typeof(weight.get("effective", {})) == TYPE_DICTIONARY else {}
-	var magnitude: float = float(effective.get("magnitude", 0.0))
-	var visual_state: String = str(weight.get("visual_state", WeightVectorEngineScript.VISUAL_PROVISIONAL))
-	var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
-	var dominant: String = str(provisional.get("dominant_factor", WeightVectorEngineScript.FACTOR_NONE))
 	var placement: Dictionary = _placement_for(closure_id)
-	if bool(placement.get("dimmed", false)):
-		magnitude = magnitude * 0.45
-
-	var body := MeshInstance3D.new()
-	body.name = "Body"
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.28 + magnitude * 0.45
-	sphere.height = sphere.radius * 2.0
-	body.mesh = sphere
-	body.material_override = _body_material(visual_state, magnitude, dominant)
-	root.add_child(body)
-
-	var halo := MeshInstance3D.new()
-	halo.name = "Halo"
-	var ring := SphereMesh.new()
-	ring.radius = sphere.radius + 0.16
-	ring.height = ring.radius * 2.0
-	halo.mesh = ring
-	halo.scale = Vector3(1.0, 0.18, 1.0)
-	halo.material_override = _halo_material(visual_state, dominant, float(effective.get("override_delta", 0.0)))
-	root.add_child(halo)
-
-	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED:
-		var tick := MeshInstance3D.new()
-		tick.name = "DeltaTick"
-		var box := BoxMesh.new()
-		var delta: float = float(effective.get("override_delta", 0.0))
-		box.size = Vector3(0.08, 0.08, 0.35 + absf(delta) * 0.4)
-		tick.mesh = box
-		tick.position = Vector3(sphere.radius + 0.35, 0.0, 0.0)
-		var tick_mat := StandardMaterial3D.new()
-		tick_mat.albedo_color = Color(0.15, 0.75, 0.35) if delta >= 0.0 else Color(0.85, 0.25, 0.2)
-		tick_mat.emission_enabled = true
-		tick_mat.emission = tick_mat.albedo_color
-		tick_mat.emission_energy = 0.8
-		tick.material_override = tick_mat
-		root.add_child(tick)
-
-	var label := Label3D.new()
-	label.name = "Label"
-	label.text = closure_id
-	label.font_size = 28
-	label.outline_size = 6
-	label.pixel_size = 0.01
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = Vector3(0.0, sphere.radius + 0.55, 0.0)
-	root.add_child(label)
-
-	var body_pick := StaticBody3D.new()
-	body_pick.name = "PickBody"
-	body_pick.collision_layer = 1
-	body_pick.input_ray_pickable = true
-	var shape := CollisionShape3D.new()
-	var sphere_shape := SphereShape3D.new()
-	sphere_shape.radius = sphere.radius
-	shape.shape = sphere_shape
-	body_pick.add_child(shape)
-	body_pick.set_meta("closure_id", closure_id)
-	root.add_child(body_pick)
-	return root
+	return SandboxVisualsScript.make_closure_node(
+		closure_id,
+		weight,
+		_resolved_node_position(closure_id, index),
+		bool(placement.get("dimmed", false))
+	)
 
 
-func _body_material(visual_state: String, magnitude: float, dominant: String) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	if visual_state == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED:
-		# Hollow / quarantined look for Audit Lens (no glow).
-		material.albedo_color = Color(0.55, 0.55, 0.58, 0.18)
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		return material
-	var base: Color = _dominant_color(dominant)
-	base.a = 0.85
-	material.albedo_color = base.lightened(0.15 * (1.0 - magnitude))
-	material.emission_enabled = true
-	material.emission = base
-	material.emission_energy = 0.25 + magnitude * 1.4
-	material.metallic = 0.15
-	material.roughness = 0.55
-	return material
-
-
-func _halo_material(visual_state: String, dominant: String, override_delta: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	var tint: Color = _dominant_color(dominant)
-	if visual_state == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED:
-		material.albedo_color = Color(0.45, 0.45, 0.5, 0.3)
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		return material
-	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED:
-		# Solid crisp outer ring for human ascription.
-		material.albedo_color = Color(0.95, 0.95, 0.98, 0.95)
-		material.emission_enabled = true
-		material.emission = Color(0.9, 0.9, 1.0) if override_delta >= 0.0 else Color(1.0, 0.7, 0.65)
-		material.emission_energy = 0.9
-		material.roughness = 0.25
-		return material
-	# Provisional: translucent dominant-tint halo (dashed/proposal feel).
-	tint.a = 0.45
-	material.albedo_color = tint
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.emission_enabled = true
-	material.emission = tint
-	material.emission_energy = 0.35
-	return material
-
-
-func _dominant_color(dominant: String) -> Color:
-	match dominant:
-		WeightVectorEngineScript.FACTOR_PROVENANCE:
-			return Color(0.35, 0.55, 0.95)
-		WeightVectorEngineScript.FACTOR_ADMISSIBILITY:
-			return Color(0.2, 0.75, 0.55)
-		WeightVectorEngineScript.FACTOR_RELATIONAL:
-			return Color(0.85, 0.55, 0.2)
-		_:
-			return Color(0.65, 0.65, 0.7)
+func _make_quarantine_node(closure_id: String, _weight: Dictionary, index: int) -> Node3D:
+	return SandboxVisualsScript.make_quarantine_node(
+		closure_id,
+		_resolved_node_position(closure_id, index)
+	)
 
 
 func _on_audit_toggled(pressed: bool) -> void:
@@ -860,6 +725,8 @@ func _update_inspector(weight: Variant) -> void:
 			_override_button.disabled = true
 		if _revert_button:
 			_revert_button.disabled = true
+		if _rationale_edit:
+			_rationale_edit.placeholder_text = "Human ascription rationale (required)"
 		return
 
 	var w: Dictionary = weight
@@ -907,8 +774,11 @@ func _update_inspector(weight: Variant) -> void:
 		_override_button.disabled = not can_override
 	if _revert_button:
 		_revert_button.disabled = not (can_override and bool(effective.get("has_human_override", false)))
-	if _rationale_edit and not can_override:
-		_rationale_edit.placeholder_text = "Hard-excluded: weight override disabled (change provenance/policy)."
+	if _rationale_edit:
+		if can_override:
+			_rationale_edit.placeholder_text = "Human ascription rationale (required)"
+		else:
+			_rationale_edit.placeholder_text = "Hard-excluded: weight override disabled (change provenance/policy)."
 
 
 func _on_override_pressed() -> void:
