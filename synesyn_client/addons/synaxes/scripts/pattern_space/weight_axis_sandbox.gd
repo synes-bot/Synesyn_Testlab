@@ -133,7 +133,7 @@ var _proj_to_by_id: Dictionary = {}
 var _syncing_proj_ui: bool = false
 var _hud: Node = null
 var _corpus: Node = null
-
+var _rationale_for_closure_id: String = ""
 
 func _ready() -> void:
 	_stance = NavStanceScript.default_stance()
@@ -158,7 +158,6 @@ func _ready() -> void:
 	_corpus.configure(self)
 	call_deferred("_bootstrap_hub_connection")
 
-
 func _bind_inspector_controls() -> void:
 	if _audit_toggle:
 		_audit_toggle.toggled.connect(func(pressed: bool) -> void: _set_audit_lens(pressed))
@@ -182,7 +181,6 @@ func _bind_inspector_controls() -> void:
 	if _lineage_button:
 		_lineage_button.pressed.connect(_on_lineage_pressed)
 
-
 func _init_nordic_chrome() -> void:
 	theme = SynAxesThemeScript.build_theme()
 	SynAxesThemeScript.apply_world_environment(_world_env)
@@ -192,6 +190,9 @@ func _init_nordic_chrome() -> void:
 	_hud.configure(self, _world_root, _viewport)
 	_hud.build_chrome()
 	_hud.apply_theme_to_control(self)
+	SynAxesThemeScript.apply_text_edit_style(_rationale_edit)
+	if _hud.has_method("bind_inspector_pane"):
+		_hud.bind_inspector_pane(_inspector_pane)
 	_hud.preset_requested.connect(func(preset_id: String) -> void: apply_projection_preset(preset_id))
 	_hud.projection_axes_requested.connect(func(h_axis: String, v_axis: String) -> void: set_projection(h_axis, v_axis))
 	_hud.audit_toggled.connect(func(pressed: bool) -> void: _set_audit_lens(pressed))
@@ -207,10 +208,8 @@ func _init_nordic_chrome() -> void:
 		if pole:
 			pole.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
 
-
 func _on_hud_drawer_toggled(is_open: bool) -> void:
 	_apply_inspector_visibility(is_open)
-
 
 func _apply_inspector_visibility(is_open: bool) -> void:
 	## Floating frosted card — never shrinks the full-bleed viewport.
@@ -220,37 +219,30 @@ func _apply_inspector_visibility(is_open: bool) -> void:
 	_inspector_pane.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(14))
 	_ensure_override_above_fold()
 
-
 func _ensure_override_above_fold() -> void:
 	## Keep Weight Override controls reachable without deep scrolling.
 	var vbox: VBoxContainer = get_node_or_null(
 		"SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"
 	) as VBoxContainer
-	if vbox == null:
-		return
-	var overton_node: Node = vbox.get_node_or_null("OvertonLabel")
-	if overton_node == null:
+	var overton_node: Node = vbox.get_node_or_null("OvertonLabel") if vbox else null
+	if vbox == null or overton_node == null:
 		return
 	var insert_at: int = overton_node.get_index() + 1
 	for child_name in ["SelectionTitle", "ComponentBreakdown", "RuleReasons", "RationaleEdit", "OverrideRow"]:
 		var child_node: Node = vbox.get_node_or_null(child_name)
-		if child_node == null:
-			continue
-		vbox.move_child(child_node, insert_at)
-		insert_at += 1
-
+		if child_node:
+			vbox.move_child(child_node, insert_at)
+			insert_at += 1
 
 func _set_inspector_drawer(is_open: bool) -> void:
 	_apply_inspector_visibility(is_open)
 	if _hud and _hud.has_method("set_drawer_open"):
 		_hud.set_drawer_open(is_open, false)
 
-
 func get_hud_state() -> Dictionary:
 	if _hud and _hud.has_method("get_state"):
 		return _hud.get_state()
 	return {"drawer_open": false, "inset_visible": false, "popout_open": false}
-
 
 func _process(delta: float) -> void:
 	if _rig == null:
@@ -269,7 +261,6 @@ func _process(delta: float) -> void:
 			_rebuild_visuals()
 	_apply_camera()
 
-
 func _ensure_floor_plane() -> void:
 	if _floor_plane == null:
 		return
@@ -282,10 +273,8 @@ func _ensure_floor_plane() -> void:
 	floor_mat.roughness = 0.95
 	_floor_plane.material_override = floor_mat
 
-
 func bind_hub(hub_client: Object) -> void:
 	hub = hub_client
-
 
 func set_actor(person_id: String, display_label: String = "") -> void:
 	actor_id = String(person_id).strip_edges()
@@ -293,23 +282,19 @@ func set_actor(person_id: String, display_label: String = "") -> void:
 	if actor_label.is_empty():
 		actor_label = actor_id
 
-
 func _bootstrap_hub_connection() -> void:
 	if _corpus:
 		await _corpus.bootstrap()
-
 
 func connect_and_load_hub(force_reload: bool = true) -> Dictionary:
 	if _corpus == null:
 		return {"ok": false, "error": "corpus loader missing"}
 	return await _corpus.connect_and_load_hub(force_reload)
 
-
 func load_from_hub() -> Dictionary:
 	if _corpus == null:
 		return {"ok": false, "error": "corpus loader missing"}
 	return await _corpus.load_from_hub()
-
 
 func load_closure_ids(
 	closure_ids: Array,
@@ -320,13 +305,11 @@ func load_closure_ids(
 		return {"ok": false, "error": "corpus loader missing"}
 	return await _corpus.load_closure_ids(closure_ids, replace_all, listed_by_id)
 
-
 func refresh_closure_ids(closure_ids: Array) -> Dictionary:
 	## Upsert only the requested IDs — never wipe the rest of the live canvas.
 	if _corpus == null:
 		return {"ok": false, "error": "corpus loader missing"}
 	return await _corpus.refresh_closure_ids(closure_ids)
-
 
 func apply_signal_fixtures(
 	signals_list: Array,
@@ -338,34 +321,26 @@ func apply_signal_fixtures(
 		return {"ok": false, "error": "corpus loader missing"}
 	return await _corpus.apply_signal_fixtures(signals_list, ascriptions_map, replace_all, listed_by_id)
 
-
 func get_stance() -> Dictionary:
 	return NavStanceScript.clamp_stance(_stance)
-
 
 func get_overton() -> Dictionary:
 	return _overton.duplicate(true)
 
-
 func set_closure_meta(closure_id: String, meta: Dictionary) -> void:
 	_meta_by_id[String(closure_id).strip_edges()] = meta.duplicate(true)
-
 
 func set_pattern_xyz(closure_id: String, xyz: Vector3) -> void:
 	_xyz_by_id[String(closure_id).strip_edges()] = xyz
 
-
 func _meta_from_signals(signals: Dictionary, listed_row: Dictionary = {}) -> Dictionary:
 	return SandboxHubBridgeScript.enrich_meta_from_signals(signals, listed_row)
-
 
 func get_weight(closure_id: String) -> Dictionary:
 	return _weights_by_id.get(closure_id, {}) if typeof(_weights_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
 
-
 func get_focus_frame() -> Dictionary:
 	return _focus_frame.duplicate(true)
-
 
 func set_z_scale(value: float) -> void:
 	if _rig == null:
@@ -379,7 +354,6 @@ func set_z_scale(value: float) -> void:
 	_rebuild_visuals()
 	stance_changed.emit(get_stance())
 
-
 func set_t_offset(value: float) -> void:
 	## Passive T scrub — reveals Past/Future only; does not re-anchor.
 	_stance = NavStanceScript.with_updates(_stance, {
@@ -391,7 +365,6 @@ func set_t_offset(value: float) -> void:
 	_rebuild_visuals()
 	stance_changed.emit(get_stance())
 
-
 func set_y_stratum(value: float) -> void:
 	_stance = NavStanceScript.with_updates(_stance, {"y_stratum": value})
 	if _y_slider:
@@ -399,7 +372,6 @@ func set_y_stratum(value: float) -> void:
 	_refresh_axis_labels()
 	_rebuild_visuals()
 	stance_changed.emit(get_stance())
-
 
 func _update_status() -> void:
 	var entities: Array = _focus_frame.get("entities", []) if typeof(_focus_frame.get("entities", [])) == TYPE_ARRAY else []
@@ -418,7 +390,6 @@ func _update_status() -> void:
 		_status_label.text = text
 	if _hud and _hud.has_method("set_telemetry"):
 		_hud.set_telemetry(text)
-
 
 func _refresh_axis_labels() -> void:
 	if _rig != null and _z_label != null:
@@ -468,25 +439,20 @@ func _refresh_axis_labels() -> void:
 	if _hud and _hud.has_method("set_projection_readout"):
 		_hud.set_projection_readout(_proj_h, _proj_v, _proj_preset, hud_overton)
 
-
 func _on_z_slider_changed(value: float) -> void:
 	await set_z_scale(value)
-
 
 func _on_t_slider_changed(value: float) -> void:
 	set_t_offset(value)
 
-
 func _on_y_slider_changed(value: float) -> void:
 	set_y_stratum(value)
-
 
 func _on_focal_plane_changed(plane_idx: int, z_value: float) -> void:
 	focal_plane_changed.emit(plane_idx, z_value)
 	_stance = NavStanceScript.with_updates(_stance, {"z_scale": z_value})
 	_refresh_axis_labels()
 	_update_status()
-
 
 func _refresh_occupancy_window() -> void:
 	_occupancy_cells = []
@@ -516,7 +482,6 @@ func _refresh_occupancy_window() -> void:
 	if _occupancy_cells.is_empty() and _weights_by_id.size() > 4:
 		for i in range(mini(4, _weights_by_id.size())):
 			_occupancy_cells.append({"row": i % 2, "col": int(i / 2), "count": 2})
-
 
 func _rebuild_visuals() -> void:
 	for child in _node_container.get_children():
@@ -594,7 +559,6 @@ func _rebuild_visuals() -> void:
 	_update_status()
 	_apply_camera()
 
-
 func _draw_weight_delta_ghosts() -> void:
 	## Draw provisional→effective Weight Δ whenever W is on the planar pair.
 	if _proj_h != AxisProjectionScript.AXIS_W and _proj_v != AxisProjectionScript.AXIS_W:
@@ -634,7 +598,6 @@ func _draw_weight_delta_ghosts() -> void:
 			_tension_nodes.append(part)
 		idx += 1
 
-
 func _placement_for(closure_id: String) -> Dictionary:
 	var meta: Dictionary = _meta_by_id.get(closure_id, {"closure_id": closure_id}) if typeof(_meta_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {"closure_id": closure_id}
 	if _lineage_by_id.has(closure_id):
@@ -655,7 +618,6 @@ func _placement_for(closure_id: String) -> Dictionary:
 		"quadrant": str(y_rows[0].get("quadrant", "")) if not y_rows.is_empty() else "",
 	}
 
-
 func _closure_map_world_pos(closure_id: String, index: int) -> Vector3:
 	var placement: Dictionary = _placement_for(closure_id)
 	var weight: Dictionary = get_weight(closure_id)
@@ -670,12 +632,10 @@ func _closure_map_world_pos(closure_id: String, index: int) -> Vector3:
 		pos.y += 0.28
 	return pos
 
-
 func _pattern_xyz_world_pos(closure_id: String, index: int) -> Vector3:
 	if _xyz_by_id.has(closure_id):
 		return _xyz_by_id[closure_id]
 	return DualGridControllerScript.fallback_pattern_xyz(closure_id, index)
-
 
 func _resolved_node_position(closure_id: String, fallback_index: int) -> Vector3:
 	var cm: Vector3 = _closure_map_world_pos(closure_id, fallback_index)
@@ -687,7 +647,6 @@ func _resolved_node_position(closure_id: String, fallback_index: int) -> Vector3
 		_morph_t
 	)
 
-
 func get_projection() -> Dictionary:
 	return {
 		"h_axis": _proj_h,
@@ -695,7 +654,6 @@ func get_projection() -> Dictionary:
 		"preset": _proj_preset,
 		"poles": AxisProjectionScript.pole_labels(_proj_h, _proj_v),
 	}
-
 
 func set_projection(h_axis: String, v_axis: String, instant: bool = false) -> void:
 	var pair: Dictionary = AxisProjectionScript.normalize_pair(h_axis, v_axis)
@@ -714,7 +672,6 @@ func set_projection(h_axis: String, v_axis: String, instant: bool = false) -> vo
 	_refresh_axis_labels()
 	projection_changed.emit(_proj_h, _proj_v, _proj_preset)
 
-
 func apply_projection_preset(preset_id: String, instant: bool = false) -> void:
 	var pair: Dictionary = AxisProjectionScript.preset_pair(preset_id)
 	_capture_projection_from()
@@ -731,7 +688,6 @@ func apply_projection_preset(preset_id: String, instant: bool = false) -> void:
 		_apply_projected_positions(0.0)
 	_refresh_axis_labels()
 	projection_changed.emit(_proj_h, _proj_v, _proj_preset)
-
 
 func _setup_projection_ui() -> void:
 	if _h_axis_option:
@@ -753,7 +709,6 @@ func _setup_projection_ui() -> void:
 		_preset_trajectory.pressed.connect(func() -> void: apply_projection_preset(AxisProjectionScript.PRESET_TRAJECTORY))
 	_sync_projection_option_ui()
 
-
 func _sync_projection_option_ui() -> void:
 	_syncing_proj_ui = true
 	if _h_axis_option:
@@ -761,7 +716,6 @@ func _sync_projection_option_ui() -> void:
 	if _v_axis_option:
 		_v_axis_option.select(AxisProjectionScript.AXES.find(_proj_v))
 	_syncing_proj_ui = false
-
 
 func _on_h_axis_selected(idx: int) -> void:
 	if _syncing_proj_ui:
@@ -773,7 +727,6 @@ func _on_h_axis_selected(idx: int) -> void:
 	else:
 		set_projection(h, _proj_v)
 
-
 func _on_v_axis_selected(idx: int) -> void:
 	if _syncing_proj_ui:
 		return
@@ -784,14 +737,12 @@ func _on_v_axis_selected(idx: int) -> void:
 	else:
 		set_projection(_proj_h, v)
 
-
 func _capture_projection_from() -> void:
 	_proj_from_by_id.clear()
 	for key_any in _visual_nodes.keys():
 		var node: Node3D = _visual_nodes[key_any]
 		if node != null and is_instance_valid(node):
 			_proj_from_by_id[String(key_any)] = node.position
-
 
 func _capture_projection_to() -> void:
 	_proj_to_by_id.clear()
@@ -800,7 +751,6 @@ func _capture_projection_to() -> void:
 		var cid: String = String(cid_any)
 		_proj_to_by_id[cid] = _resolved_node_position(cid, idx)
 		idx += 1
-
 
 func _apply_projected_positions(blend: float) -> void:
 	for key_any in _visual_nodes.keys():
@@ -813,7 +763,6 @@ func _apply_projected_positions(blend: float) -> void:
 		var from_pos: Vector3 = _proj_from_by_id.get(key, node.position)
 		var to_pos: Vector3 = _proj_to_by_id.get(key, node.position)
 		node.position = from_pos.lerp(to_pos, blend)
-
 
 func _draw_dual_tension_ghosts() -> void:
 	if str(_stance.get("grid_mode", "")) != NavStanceScript.GRID_DUAL_TENSION:
@@ -849,7 +798,6 @@ func _draw_dual_tension_ghosts() -> void:
 			continue
 		_spawn_tension_parts(pair_any)
 
-
 func _spawn_tension_parts(tension: Dictionary) -> void:
 	var parts: Array = SandboxVisualsScript.make_tension_bar(
 		tension.get("from_pos", Vector3.ZERO),
@@ -859,7 +807,6 @@ func _spawn_tension_parts(tension: Dictionary) -> void:
 		var part: MeshInstance3D = part_any
 		_node_container.add_child(part)
 		_tension_nodes.append(part)
-
 
 func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
 	if bool(entity.get("is_singular", false)):
@@ -874,7 +821,6 @@ func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
 	)
 	return SandboxVisualsScript.make_chunk_node(entity, index, soft_bg)
 
-
 func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> Node3D:
 	var placement: Dictionary = _placement_for(closure_id)
 	var meta: Dictionary = _meta_by_id.get(closure_id, {}) if typeof(_meta_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
@@ -888,13 +834,12 @@ func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> N
 		display_name
 	)
 
-
 func _make_quarantine_node(closure_id: String, _weight: Dictionary, slot: int, total: int = 1) -> Node3D:
+	var meta: Dictionary = _meta_by_id.get(closure_id, {}) as Dictionary if typeof(_meta_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
+	var label_name: String = SandboxHubBridgeScript.short_display_name(closure_id, meta)
 	return SandboxVisualsScript.make_quarantine_node(
-		closure_id,
-		DualGridControllerScript.quarantine_rim_position(slot, total)
+		closure_id, DualGridControllerScript.quarantine_rim_position(slot, total), label_name
 	)
-
 
 func _set_audit_lens(pressed: bool) -> void:
 	_show_gated = pressed
@@ -909,7 +854,6 @@ func _set_audit_lens(pressed: bool) -> void:
 		_update_inspector(get_weight(_selected_closure_id))
 	stance_changed.emit(get_stance())
 
-
 func select_closure(closure_id: String) -> void:
 	_selected_closure_id = String(closure_id).strip_edges()
 	_overton = WindowOfOvertonScript.set_preview(_overton, _selected_closure_id)
@@ -919,8 +863,6 @@ func select_closure(closure_id: String) -> void:
 		_lineage_button.disabled = _selected_closure_id.is_empty()
 	_update_inspector(get_weight(_selected_closure_id))
 	_refresh_axis_labels()
-	# Do not auto-open the Inspector — only explicit toggle / WGT rail opens it.
-
 
 func _on_grid_mode_pressed() -> void:
 	_stance = DualGridControllerScript.cycle_grid_mode(_stance)
@@ -928,7 +870,6 @@ func _on_grid_mode_pressed() -> void:
 	_refresh_axis_labels()
 	_rebuild_visuals()
 	stance_changed.emit(get_stance())
-
 
 func _on_oscillate_pressed() -> void:
 	if _oscillating:
@@ -950,14 +891,11 @@ func _on_oscillate_pressed() -> void:
 	_rebuild_visuals()
 	stance_changed.emit(get_stance())
 
-
 func _on_reanchor_pressed() -> void:
 	await SandboxProxistanceBridgeScript.run_reanchor(self)
 
-
 func _on_lineage_pressed() -> void:
 	await SandboxProxistanceBridgeScript.run_lineage(self)
-
 
 func _update_inspector(weight: Variant) -> void:
 	if weight == null or typeof(weight) != TYPE_DICTIONARY or weight.is_empty():
@@ -973,6 +911,8 @@ func _update_inspector(weight: Variant) -> void:
 			_revert_button.disabled = true
 		if _rationale_edit:
 			_rationale_edit.placeholder_text = "Human ascription rationale (required)"
+			_rationale_edit.text = ""
+		_rationale_for_closure_id = ""
 		return
 
 	var w: Dictionary = weight
@@ -980,8 +920,13 @@ func _update_inspector(weight: Variant) -> void:
 	var effective: Dictionary = w.get("effective", {}) if typeof(w.get("effective", {})) == TYPE_DICTIONARY else {}
 	var components: Dictionary = provisional.get("components", {}) if typeof(provisional.get("components", {})) == TYPE_DICTIONARY else {}
 	var visual_state: String = str(w.get("visual_state", ""))
+	var cid: String = str(w.get("closure_id", "")).strip_edges()
+	if cid != _rationale_for_closure_id:
+		if _rationale_edit:
+			_rationale_edit.text = ""
+		_rationale_for_closure_id = cid
 	if _selection_title:
-		_selection_title.text = "%s  ·  %s" % [str(w.get("closure_id", "")), visual_state]
+		_selection_title.text = "%s  ·  %s" % [cid, visual_state]
 	if _component_label:
 		_component_label.text = (
 			"Provisional M=%.3f (%s)\nP=%.2f  A=%.2f  R=%.2f\nDominant: %s\nEffective M=%.3f  Δ=%+.3f"
@@ -1026,7 +971,6 @@ func _update_inspector(weight: Variant) -> void:
 		else:
 			_rationale_edit.placeholder_text = "Hard-excluded: weight override disabled (change provenance/policy)."
 
-
 func _on_override_pressed() -> void:
 	if _selected_closure_id.is_empty():
 		return
@@ -1049,7 +993,6 @@ func _on_override_pressed() -> void:
 	var payload: Dictionary = WeightVectorEngineScript.build_override_payload(magnitude, provisional, "human_override")
 	await _commit_ascription(_selected_closure_id, payload, rationale)
 
-
 func _on_revert_pressed() -> void:
 	if _selected_closure_id.is_empty():
 		return
@@ -1064,7 +1007,6 @@ func _on_revert_pressed() -> void:
 	)
 	var rationale: String = "Release human override; restore provisional Weight."
 	await _commit_ascription(_selected_closure_id, payload, rationale)
-
 
 func _commit_ascription(closure_id: String, payload: Dictionary, rationale: String) -> void:
 	var body := {
@@ -1105,7 +1047,6 @@ func _commit_ascription(closure_id: String, payload: Dictionary, rationale: Stri
 	override_committed.emit(closure_id, local_record)
 	weight_updated.emit(closure_id, get_weight(closure_id))
 
-
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_pick_at(event.position)
@@ -1127,7 +1068,6 @@ func _input(event: InputEvent) -> void:
 			else:
 				_orbit_radius = minf(28.0, _orbit_radius + 0.6)
 				_apply_camera()
-
 
 func _pick_at(screen_pos: Vector2) -> void:
 	if _viewport == null or _camera == null:
@@ -1160,7 +1100,6 @@ func _pick_at(screen_pos: Vector2) -> void:
 	if not cid.is_empty():
 		select_closure(cid)
 
-
 func _drill_into_entity(entity: Dictionary) -> void:
 	if _rig == null:
 		return
@@ -1174,7 +1113,6 @@ func _drill_into_entity(entity: Dictionary) -> void:
 		if hub != null and hub.has_method("closure_collapse"):
 			# Singular grain: collapse + signals already hydrated for Weight inspector.
 			await hub.closure_collapse(0, _seed_spec, int(_seed_spec.get("depth", 3)))
-
 
 func _apply_camera() -> void:
 	if _camera == null:

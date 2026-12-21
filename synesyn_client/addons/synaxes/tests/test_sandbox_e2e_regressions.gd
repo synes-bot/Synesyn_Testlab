@@ -13,6 +13,10 @@ const SandboxVisualsScript = preload(
 const AxisProjectionScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/axis_projection.gd"
 )
+const WorkspaceBootstrapperScript = preload("res://scripts/workspace_bootstrapper.gd")
+const SynAxesThemeScript = preload("res://scripts/synaxes_theme.gd")
+
+
 func _init() -> void:
 	call_deferred("_run")
 
@@ -25,8 +29,12 @@ func _run() -> void:
 	failures += _expect(await _test_apply_fixtures_merge_keeps_siblings(), "override merge keeps sibling closures")
 	failures += _expect(_test_floor_poles_follow_projection(), "3D floor poles follow W×Z")
 	failures += _expect(await _test_audit_toggles_stay_synced(), "audit lens toggles stay synced")
+	failures += _expect(_test_dimmed_label_keeps_true_magnitude(), "dimmed Label3D keeps true M")
+	failures += _expect(_test_quarantine_uses_readable_name(), "quarantine label uses short_display_name")
+	failures += _expect(_test_preserve_active_hub_workspace(), "cold bootstrap preserves active Hub workspace")
+	failures += _expect(await _test_rationale_clears_on_selection_change(), "RationaleEdit clears on selection change")
 	if failures == 0:
-		print("PASS: test_sandbox_e2e_regressions (%d checks)" % 6)
+		print("PASS: test_sandbox_e2e_regressions (%d checks)" % 10)
 		quit(0)
 	else:
 		printerr("FAIL: test_sandbox_e2e_regressions (%d failures)" % failures)
@@ -199,5 +207,120 @@ func _test_audit_toggles_stay_synced() -> bool:
 		ok = ok and audit_toggle.button_pressed
 	else:
 		ok = false
+	sandbox.queue_free()
+	return ok
+
+
+func _weight_fixture(magnitude: float) -> Dictionary:
+	return {
+		"visual_state": WeightVectorEngineScript.VISUAL_PROVISIONAL,
+		"provisional": {
+			"magnitude": magnitude,
+			"dominant_factor": WeightVectorEngineScript.FACTOR_PROVENANCE,
+			"components": {},
+			"pole": "between",
+		},
+		"effective": {"magnitude": magnitude, "override_delta": 0.0, "has_human_override": false},
+		"can_override": true,
+		"excluded_sources": [],
+		"closure_id": "clo_e2e_dim_probe",
+	}
+
+
+func _test_dimmed_label_keeps_true_magnitude() -> bool:
+	var true_m: float = 0.851
+	var node: Node3D = SandboxVisualsScript.make_closure_node(
+		"clo_e2e_dim_probe",
+		_weight_fixture(true_m),
+		Vector3.ZERO,
+		true,
+		0,
+		"Dim Probe"
+	)
+	var label: Label3D = node.get_node_or_null("Label") as Label3D
+	var ok: bool = label != null and label.text.find("M 0.85") >= 0 and label.text.find("M 0.38") < 0
+	node.free()
+	return ok
+
+
+func _test_quarantine_uses_readable_name() -> bool:
+	var node: Node3D = SandboxVisualsScript.make_quarantine_node(
+		"clo_e2e_gated_noise",
+		Vector3.ZERO,
+		"Gated Noise"
+	)
+	var label: Label3D = null
+	for child in node.get_children():
+		if child is Label3D:
+			label = child
+			break
+	var ok: bool = (
+		label != null
+		and label.text.find("Gated Noise") >= 0
+		and label.text.find("clo_e2e_gated_noise") < 0
+	)
+	node.free()
+	return ok
+
+
+func _test_preserve_active_hub_workspace() -> bool:
+	var preserved: Dictionary = WorkspaceBootstrapperScript.parse_active_workspace({
+		"ok": true,
+		"data": {
+			"workspace": {
+				"name": "E2E Hub Store",
+				"slug": "e2e-hub-store",
+				"root": "/tmp/synesyn-hub/e2e-hub-store",
+			}
+		},
+	})
+	if preserved.is_empty():
+		return false
+	if str(preserved.get("name", "")) != "E2E Hub Store":
+		return false
+	if str(preserved.get("slug", "")) != "e2e-hub-store":
+		return false
+	if str(preserved.get("root_base", "")) != "/tmp/synesyn-hub":
+		return false
+	var empty_hub: Dictionary = WorkspaceBootstrapperScript.parse_active_workspace({
+		"ok": true,
+		"data": {"workspace": {"name": null, "slug": null, "root": null}},
+	})
+	return empty_hub.is_empty()
+
+
+func _test_rationale_clears_on_selection_change() -> bool:
+	var packed: PackedScene = load("res://addons/synaxes/scenes/weight_axis_sandbox.tscn") as PackedScene
+	if packed == null:
+		return false
+	var sandbox: Node = packed.instantiate()
+	root.add_child(sandbox)
+	await process_frame
+	await process_frame
+	var rationale: TextEdit = sandbox.get_node_or_null(
+		"SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/RationaleEdit"
+	) as TextEdit
+	if rationale == null:
+		sandbox.queue_free()
+		return false
+	# Light Nordic paper style must be applied (not dark default fill).
+	var style_any: Variant = rationale.get_theme_stylebox("normal")
+	if typeof(style_any) != TYPE_OBJECT:
+		sandbox.queue_free()
+		return false
+	var style: StyleBoxFlat = style_any as StyleBoxFlat
+	if style == null or style.bg_color.v < 0.85:
+		sandbox.queue_free()
+		return false
+	var w_a: Dictionary = _weight_fixture(0.9)
+	w_a["closure_id"] = "clo_a"
+	var w_b: Dictionary = _weight_fixture(0.2)
+	w_b["closure_id"] = "clo_b"
+	w_b["can_override"] = false
+	sandbox.call("_update_inspector", w_a)
+	rationale.text = "Forward Remembrance rationale"
+	sandbox.set("_rationale_for_closure_id", "clo_a")
+	sandbox.call("_update_inspector", w_b)
+	var ok: bool = rationale.text.strip_edges().is_empty()
 	sandbox.queue_free()
 	return ok

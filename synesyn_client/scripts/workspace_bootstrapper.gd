@@ -376,6 +376,20 @@ func _bootstrap_default_workspace() -> void:
 		_log("bootstrap_default_workspace: hub not reachable, skipping")
 		return
 
+	# Cold Linux with empty Documents must not clobber a Hub already bound to
+	# SYNESYN_WORKSPACE_ROOT / an active store — preserve GET /workspace first.
+	var active: Dictionary = await _fetch_active_hub_workspace(base_url)
+	if not active.is_empty():
+		var keep_name: String = str(active.get("name", ""))
+		var keep_slug: String = str(active.get("slug", ""))
+		var keep_root_base: String = str(active.get("root_base", ""))
+		_log(
+			"bootstrap_default_workspace: preserving active hub workspace name='%s' slug='%s' root_base='%s'"
+			% [keep_name, keep_slug, keep_root_base]
+		)
+		_persist_workspace_state(keep_name, keep_slug, keep_root_base)
+		return
+
 	var default_name := "My Workspace"
 	var default_slug := "my-workspace"
 	var root_base := str(OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)).path_join("Synesyn").path_join(_DEFAULT_WORKSPACES_DIRNAME)
@@ -391,6 +405,46 @@ func _bootstrap_default_workspace() -> void:
 		var err_any: Variant = sel.get("error", null)
 		var err_s: String = JSON.stringify(err_any) if typeof(err_any) in [TYPE_DICTIONARY, TYPE_ARRAY] else str(err_any)
 		_log("bootstrap_default_workspace: failed err=%s" % err_s)
+
+
+static func parse_active_workspace(payload: Dictionary) -> Dictionary:
+	## Pure helper: extract an already-configured Hub workspace from GET /workspace.
+	## Returns {} when the Hub has no active name/slug (safe to bootstrap defaults).
+	if payload.is_empty() or not bool(payload.get("ok", false)):
+		return {}
+	var data_any: Variant = payload.get("data", payload.get("workspace", null))
+	var data: Dictionary = {}
+	if typeof(data_any) == TYPE_DICTIONARY:
+		data = data_any
+	var ws_any: Variant = data.get("workspace", data)
+	if typeof(ws_any) != TYPE_DICTIONARY:
+		return {}
+	var ws: Dictionary = ws_any
+	var ws_name: String = str(ws.get("name", "") if ws.get("name") != null else "").strip_edges()
+	var ws_slug: String = str(ws.get("slug", "") if ws.get("slug") != null else "").strip_edges()
+	if ws_name.is_empty() or ws_slug.is_empty():
+		return {}
+	var ws_root: String = str(ws.get("root", "") if ws.get("root") != null else "").strip_edges()
+	var root_base: String = ws_root
+	if not ws_root.is_empty() and ws_root.get_file() == ws_slug:
+		root_base = ws_root.get_base_dir()
+	elif root_base.is_empty():
+		root_base = str(OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)).path_join("Synesyn").path_join(_DEFAULT_WORKSPACES_DIRNAME)
+	return {
+		"name": ws_name,
+		"slug": ws_slug,
+		"root": ws_root,
+		"root_base": root_base,
+	}
+
+
+func _fetch_active_hub_workspace(base_url: String) -> Dictionary:
+	var ws_res: Dictionary = await _get_json(base_url.rstrip("/") + "/workspace", 2.0)
+	if not bool(ws_res.get("ok", false)):
+		return {}
+	# _get_json wraps body under "data"; normalize for parse_active_workspace.
+	var normalized := {"ok": true, "data": ws_res.get("data", {})}
+	return parse_active_workspace(normalized)
 
 func _persist_workspace_state(ws_name: String, slug: String, root_base: String) -> void:
 	var obj := {

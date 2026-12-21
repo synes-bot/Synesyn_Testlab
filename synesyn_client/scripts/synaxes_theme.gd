@@ -175,6 +175,34 @@ static func make_pill_style(fill: Color = Color(1, 1, 1, 0.9), radius: int = 18)
 	return style
 
 
+static func make_text_edit_style() -> StyleBoxFlat:
+	## Light Nordic paper field — high-contrast ink on pale frost (never dark fill).
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.985, 0.988, 0.995, 0.98)
+	style.border_color = color_hairline()
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
+
+static func apply_text_edit_style(edit: TextEdit) -> void:
+	if edit == null:
+		return
+	var normal: StyleBoxFlat = make_text_edit_style()
+	var focus: StyleBoxFlat = make_text_edit_style()
+	focus.border_color = Color(color_provenance().r, color_provenance().g, color_provenance().b, 0.55)
+	edit.add_theme_stylebox_override("normal", normal)
+	edit.add_theme_stylebox_override("focus", focus)
+	edit.add_theme_stylebox_override("read_only", normal)
+	edit.add_theme_color_override("font_color", color_ink_primary())
+	edit.add_theme_color_override("font_placeholder_color", color_ink_muted())
+	edit.add_theme_color_override("caret_color", color_ink_primary())
+
+
 static func make_overton_reticle_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(1, 1, 1, 0)
@@ -214,6 +242,11 @@ static func build_theme() -> Theme:
 	theme.set_color("font_color", "LineEdit", color_ink_primary())
 	theme.set_color("font_placeholder_color", "LineEdit", color_ink_muted())
 	theme.set_color("font_color", "TextEdit", color_ink_primary())
+	theme.set_color("font_placeholder_color", "TextEdit", color_ink_muted())
+	var text_edit_style: StyleBoxFlat = make_text_edit_style()
+	theme.set_stylebox("normal", "TextEdit", text_edit_style)
+	theme.set_stylebox("focus", "TextEdit", text_edit_style)
+	theme.set_stylebox("read_only", "TextEdit", text_edit_style)
 	theme.set_constant("separation", "VBoxContainer", 8)
 	theme.set_constant("separation", "HBoxContainer", 8)
 	# Keep bold/mono available via named theme fonts.

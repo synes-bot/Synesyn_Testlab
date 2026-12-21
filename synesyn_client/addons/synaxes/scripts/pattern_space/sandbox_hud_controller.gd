@@ -57,6 +57,8 @@ var _hub_btn: Button = null
 var _show_lens_btn: Button = null
 var _toast_label: Label = null
 var _toast_timer: float = 0.0
+var _inspector_span: float = INSPECTOR_WIDTH
+var _inspector_pane: Control = null
 
 
 func configure(
@@ -98,6 +100,8 @@ func set_drawer_open(is_open: bool, animate: bool = true) -> void:
 	if _drawer_toggle:
 		_drawer_toggle.text = "Inspector"
 	_ensure_inspector_header_close()
+	if drawer_open:
+		call_deferred("_refresh_inspector_span")
 	_layout_for_drawer(drawer_open)
 	if changed:
 		drawer_toggled.emit(drawer_open)
@@ -133,6 +137,36 @@ func set_hub_connected(is_connected: bool, base_url: String = "") -> void:
 		_hub_btn.tooltip_text = "Connect / retry Hub at %s" % (
 			base_url if not base_url.is_empty() else "local default"
 		)
+	_layout_for_drawer(drawer_open)
+
+
+func bind_inspector_pane(pane: Control) -> void:
+	_inspector_pane = pane
+	if _inspector_pane != null and not _inspector_pane.resized.is_connected(_refresh_inspector_span):
+		_inspector_pane.resized.connect(_refresh_inspector_span)
+
+
+func set_inspector_span(width_px: float) -> void:
+	## Clearance uses the Inspector's live width (content can exceed the 340 min).
+	_inspector_span = maxf(float(width_px), INSPECTOR_WIDTH)
+	_layout_for_drawer(drawer_open)
+
+
+func get_inspector_span() -> float:
+	return _inspector_span
+
+
+func right_clearance(is_open: bool = drawer_open) -> float:
+	if not is_open:
+		return INSPECTOR_MARGIN
+	return INSPECTOR_MARGIN + _inspector_span + INSET_CLEARANCE
+
+
+func _refresh_inspector_span() -> void:
+	if _inspector_pane == null or not _inspector_pane.visible:
+		return
+	var span: float = maxf(_inspector_pane.size.x, _inspector_pane.get_combined_minimum_size().x)
+	set_inspector_span(span)
 
 
 func show_toast(message: String, is_error: bool = false) -> void:
@@ -229,13 +263,12 @@ func get_state() -> Dictionary:
 
 func _layout_for_drawer(is_open: bool) -> void:
 	## Keep chrome clear of the floating inspector card (never overlap / clip).
-	var right_pad: float = INSPECTOR_MARGIN
-	if is_open:
-		right_pad = INSPECTOR_MARGIN + INSPECTOR_WIDTH + INSET_CLEARANCE
+	var right_pad: float = right_clearance(is_open)
+	_layout_top_bar(right_pad)
 	# Status pill only when drawer is closed — Inspector already shows the same line.
 	if _status_pill:
 		_status_pill.visible = not is_open
-		_status_pill.offset_left = -INSPECTOR_MARGIN - 340.0
+		_status_pill.offset_left = -INSPECTOR_MARGIN - maxf(_inspector_span, 340.0)
 		_status_pill.offset_right = -INSPECTOR_MARGIN
 		_status_pill.offset_top = 16.0
 		_status_pill.offset_bottom = 64.0
@@ -259,6 +292,20 @@ func _layout_for_drawer(is_open: bool) -> void:
 		_show_lens_btn.offset_top = -56.0
 		_show_lens_btn.offset_bottom = -16.0
 	_layout_bottom_strip()
+
+
+func _layout_top_bar(right_pad: float) -> void:
+	if _top_pill == null:
+		return
+	var host_w: float = host.size.x if host != null and host.size.x > 1.0 else 1440.0
+	var max_right: float = host_w - right_pad - 8.0
+	_top_pill.offset_left = 16.0
+	_top_pill.offset_top = 16.0
+	_top_pill.offset_bottom = 68.0
+	_top_pill.clip_contents = true
+	var content_w: float = _top_pill.get_combined_minimum_size().x
+	var desired_right: float = 16.0 + maxf(content_w, 200.0)
+	_top_pill.offset_right = minf(desired_right, maxf(max_right, 16.0 + 120.0))
 
 
 func _layout_bottom_strip() -> void:

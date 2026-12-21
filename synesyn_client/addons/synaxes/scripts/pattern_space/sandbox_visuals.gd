@@ -184,9 +184,9 @@ static func make_closure_node(
 	root.name = "Closure_%s" % closure_id
 	root.position = node_position
 	var effective: Dictionary = weight.get("effective", {}) if typeof(weight.get("effective", {})) == TYPE_DICTIONARY else {}
-	var magnitude: float = float(effective.get("magnitude", 0.0))
-	if dimmed:
-		magnitude *= 0.45
+	## Displayed M must stay true; dimming only affects visual scale/alpha/emission.
+	var display_magnitude: float = float(effective.get("magnitude", 0.0))
+	var visual_magnitude: float = display_magnitude * (0.45 if dimmed else 1.0)
 	var visual_state: String = str(weight.get("visual_state", WeightVectorEngineScript.VISUAL_PROVISIONAL))
 	var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
 	var dominant: String = str(provisional.get("dominant_factor", WeightVectorEngineScript.FACTOR_NONE))
@@ -198,10 +198,10 @@ static func make_closure_node(
 	body.name = "Body"
 	var sphere := SphereMesh.new()
 	# Slightly bolder orb scale so singulars read clearly above soft chunk discs.
-	sphere.radius = 0.32 + magnitude * 0.5
+	sphere.radius = 0.32 + visual_magnitude * 0.5
 	sphere.height = sphere.radius * 2.0
 	body.mesh = sphere
-	body.material_override = body_material(visual_state, magnitude, dominant)
+	body.material_override = body_material(visual_state, visual_magnitude, dominant)
 	root.add_child(body)
 
 	var halo := MeshInstance3D.new()
@@ -235,12 +235,14 @@ static func make_closure_node(
 	label.name = "Label"
 	var delta: float = float(effective.get("override_delta", 0.0))
 	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED and absf(delta) > 0.01:
-		label.text = "%s\nM %.2f · Δ %+.2f" % [label_name, magnitude, delta]
+		label.text = "%s\nM %.2f · Δ %+.2f" % [label_name, display_magnitude, delta]
 	else:
-		label.text = "%s\nM %.2f" % [label_name, magnitude]
+		label.text = "%s\nM %.2f" % [label_name, display_magnitude]
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	SynAxesThemeScript.style_label3d_ink(label, true)
+	if dimmed:
+		label.modulate.a = 0.72
 	# Stagger labels when several singulars land nearby.
 	var label_lift: float = sphere.radius + 0.55 + float(label_slot % 5) * 0.22
 	var label_x: float = float((label_slot % 3) - 1) * 0.35
@@ -281,7 +283,11 @@ static func make_closure_node(
 	return root
 
 
-static func make_quarantine_node(closure_id: String, node_position: Vector3) -> Node3D:
+static func make_quarantine_node(
+	closure_id: String,
+	node_position: Vector3,
+	display_name: String = ""
+) -> Node3D:
 	## Unmistakable vermilion nebula + charcoal-vermilion ring for Audit Lens.
 	var root := Node3D.new()
 	root.name = "Excluded_%s" % closure_id
@@ -324,7 +330,10 @@ static func make_quarantine_node(closure_id: String, node_position: Vector3) -> 
 	outer.material_override = outer_mat
 	root.add_child(outer)
 	var label := Label3D.new()
-	label.text = "EXCLUDED · %s" % closure_id
+	var readable: String = String(display_name).strip_edges()
+	if readable.is_empty():
+		readable = closure_id
+	label.text = "EXCLUDED · %s" % readable
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position = Vector3(0.0, 1.45, 0.0)

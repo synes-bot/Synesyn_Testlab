@@ -164,11 +164,32 @@ func _test_hud_layout_offsets() -> bool:
 	if drawer_toggle.visible:
 		host.queue_free()
 		return false
-	# right_pad = 16 + 340 + 28 clearance
+	# Default span 340 → right_pad = 16 + 340 + 28
 	if absf(inset.offset_right + 384.0) > 0.5:
 		host.queue_free()
 		return false
+	# Live Inspector content (~393px at 1440×900) must drive clearance + top bar clamp.
+	hud.set_inspector_span(393.0)
+	if absf(float(hud.call("get_inspector_span")) - 393.0) > 0.5:
+		host.queue_free()
+		return false
+	if absf(inset.offset_right + 437.0) > 0.5:  # 16 + 393 + 28
+		host.queue_free()
+		return false
+	var top_pill: PanelContainer = host.find_child("TopPill", true, false) as PanelContainer
+	if top_pill == null:
+		host.queue_free()
+		return false
+	# Top bar must stay left of the inspector clearance (1440 - 437 - 8 = 995).
+	if top_pill.offset_right > 995.0 + 0.5:
+		host.queue_free()
+		return false
 	if absf(bottom.offset_left - 16.0) > 0.5:
+		host.queue_free()
+		return false
+	# TextEdit Nordic paper style is light with dark ink.
+	var te_style: StyleBoxFlat = SynAxesThemeScript.make_text_edit_style()
+	if te_style.bg_color.v < 0.9:
 		host.queue_free()
 		return false
 	host.queue_free()
