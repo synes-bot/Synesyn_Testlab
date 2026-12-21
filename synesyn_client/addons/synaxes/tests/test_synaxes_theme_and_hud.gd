@@ -90,6 +90,9 @@ func _test_hud_controller_state() -> bool:
 		return false
 	if bool(state.get("drawer_open", true)):
 		return false
+	# Lens is opt-in — closed by default.
+	if bool(state.get("inset_visible", true)):
+		return false
 	if not bool(state.get("headless", false)) and DisplayServer.get_name() == "headless":
 		return false
 	hud.set_drawer_open(true, false)
@@ -118,23 +121,36 @@ func _test_hud_layout_offsets() -> bool:
 	if bool(hud.get("drawer_open")):
 		host.queue_free()
 		return false
+	# Lean chrome: no left rail; lens closed; filter is a top-bar popover.
+	if host.find_child("NavPill", true, false) != null:
+		host.queue_free()
+		return false
+	if host.find_child("CorpusFilterPill", true, false) != null:
+		host.queue_free()
+		return false
+	if bool(hud.get("inset_visible")):
+		host.queue_free()
+		return false
 	var status: PanelContainer = host.find_child("StatusPill", true, false)
 	var inset: PanelContainer = host.find_child("LiveInsetLens", true, false)
 	var bottom: PanelContainer = host.find_child("BottomStrip", true, false)
-	if status == null or inset == null or bottom == null:
+	var filter_pop: PanelContainer = host.find_child("CorpusFilterPopover", true, false) as PanelContainer
+	var lens_toggle: Button = host.find_child("LensToggle", true, false) as Button
+	var filter_toggle: Button = host.find_child("FilterToggle", true, false) as Button
+	if status == null or inset == null or bottom == null or filter_pop == null:
 		host.queue_free()
 		return false
-	# Closed: status visible at top-right; inset hugs right edge; Overton left-aligned.
+	if lens_toggle == null or filter_toggle == null:
+		host.queue_free()
+		return false
+	if inset.visible or filter_pop.visible:
+		host.queue_free()
+		return false
+	# Closed: status visible at top-right; Overton left-aligned.
 	if not status.visible:
 		host.queue_free()
 		return false
 	if absf(status.offset_right + 16.0) > 0.5:
-		host.queue_free()
-		return false
-	if absf(inset.offset_right + 16.0) > 0.5:
-		host.queue_free()
-		return false
-	if absf(inset.offset_left + 16.0 + 320.0) > 0.5:
 		host.queue_free()
 		return false
 	if absf(bottom.offset_left - 16.0) > 0.5 or absf(bottom.anchor_left) > 0.001:
@@ -146,7 +162,7 @@ func _test_hud_layout_offsets() -> bool:
 		AxisProjectionScript.AXIS_T,
 		AxisProjectionScript.AXIS_Y,
 		AxisProjectionScript.PRESET_MULTIPLANE,
-		"Overton · clo_demo · depth 0 · T×Y"
+		"Overton · demo · depth 0 · T×Y"
 	)
 	var overton_label: Label = bottom.get_child(0) if bottom.get_child_count() > 0 else null
 	if overton_label == null or str(overton_label.text).find("8 closures") >= 0:
@@ -157,7 +173,7 @@ func _test_hud_layout_offsets() -> bool:
 		host.queue_free()
 		return false
 	hud.set_drawer_open(true, false)
-	# Open: status + edge toggle hidden; inset clears the inspector card.
+	# Open: status + edge toggle hidden; inset layout still clears the inspector card.
 	if status.visible:
 		host.queue_free()
 		return false
@@ -185,6 +201,15 @@ func _test_hud_layout_offsets() -> bool:
 		host.queue_free()
 		return false
 	if absf(bottom.offset_left - 16.0) > 0.5:
+		host.queue_free()
+		return false
+	# Opt-in lens: opening enables UPDATE_ALWAYS; closing disables GPU work.
+	hud.set_inset_visible(true)
+	if not bool(hud.get("inset_visible")) and not SynAxesThemeScript.is_headless_runtime():
+		host.queue_free()
+		return false
+	hud.set_inset_visible(false)
+	if bool(hud.get("inset_visible")):
 		host.queue_free()
 		return false
 	# TextEdit Nordic paper style is light with dark ink.

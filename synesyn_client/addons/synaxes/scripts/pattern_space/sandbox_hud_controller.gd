@@ -1,6 +1,6 @@
 extends Node
-## Floating Nordic HUD for Weight Axis sandbox: chrome, progressive drawer,
-## live inset lens, and optional pop-out auxiliary Window (Pillars 03–04).
+## Floating Nordic HUD for Weight Axis sandbox: top bar, progressive drawer,
+## opt-in inset lens, Filter/Hub popovers (Pillars 03–04).
 
 const SynAxesThemeScript = preload("res://scripts/synaxes_theme.gd")
 const AxisProjectionScript = preload(
@@ -25,7 +25,6 @@ signal audit_toggled(pressed: bool)
 signal drawer_toggled(is_open: bool)
 signal inset_toggled(is_visible: bool)
 signal popout_toggled(is_open: bool)
-signal nav_tab_selected(tab_id: String)
 signal hub_reload_requested()
 signal hub_connect_requested(base_url: String)
 signal corpus_filter_changed(filter_state: Dictionary)
@@ -35,17 +34,16 @@ var world_root: Node3D = null
 var main_viewport: SubViewport = null
 
 var drawer_open: bool = false
-var inset_visible: bool = true
+var inset_visible: bool = false
 var popout_open: bool = false
-var active_tab: String = "nav"
 var lens_h: String = AxisProjectionScript.AXIS_W
 var lens_v: String = AxisProjectionScript.AXIS_Z
 var corpus_filter: Dictionary = SandboxCorpusFilterScript.default_state()
+var lens_topdown: bool = false
 
 var _chrome: Control = null
 var _top_pill: PanelContainer = null
 var _status_pill: PanelContainer = null
-var _nav_pill: PanelContainer = null
 var _bottom_strip: PanelContainer = null
 var _drawer_toggle: Button = null
 var _inspector_close_btn: Button = null
@@ -54,21 +52,23 @@ var _status_label: Label = null
 var _h_option: OptionButton = null
 var _v_option: OptionButton = null
 var _audit_btn: Button = null
+var _lens_btn: Button = null
+var _filter_btn: Button = null
 var _inset_root: PanelContainer = null
 var _inset_viewport: SubViewport = null
 var _inset_camera: Camera3D = null
 var _inset_synced: Label = null
+var _lens_view_btn: Button = null
 var _popout_window: Window = null
 var _popout_viewport: SubViewport = null
 var _popout_camera: Camera3D = null
 var _syncing_axes: bool = false
 var _hub_btn: Button = null
-var _show_lens_btn: Button = null
 var _toast_label: Label = null
 var _toast_timer: float = 0.0
 var _inspector_span: float = INSPECTOR_WIDTH
 var _inspector_pane: Control = null
-var _filter_pill: PanelContainer = null
+var _filter_popover: PanelContainer = null
 var _filter_edit: LineEdit = null
 var _filter_mode_btns: Dictionary = {}
 var _hub_popover: PanelContainer = null
@@ -96,14 +96,15 @@ func build_chrome() -> void:
 	_chrome.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	host.add_child(_chrome)
 	_build_top_bar()
-	_build_filter_strip()
+	_build_filter_popover()
 	_build_hub_popover()
-	_build_nav_rail()
 	_build_bottom_strip()
 	_build_drawer_toggle()
 	_build_inset_lens()
 	_ensure_inspector_header_close()
 	_layout_for_drawer(false)
+	# Opt-in lens: closed by default so the canvas stays open.
+	set_inset_visible(false)
 
 
 func apply_theme_to_control(root: Control) -> void:
@@ -133,8 +134,13 @@ func set_inset_visible(is_on: bool) -> void:
 	inset_visible = is_on and not SynAxesThemeScript.is_headless_runtime()
 	if _inset_root:
 		_inset_root.visible = inset_visible
-	if _show_lens_btn:
-		_show_lens_btn.visible = not inset_visible
+	if _inset_viewport:
+		_inset_viewport.render_target_update_mode = (
+			SubViewport.UPDATE_ALWAYS if inset_visible else SubViewport.UPDATE_DISABLED
+		)
+	if _lens_btn:
+		_lens_btn.set_pressed_no_signal(inset_visible)
+		_lens_btn.text = "Lens" if not inset_visible else "Lens ·"
 	_layout_for_drawer(drawer_open)
 	inset_toggled.emit(inset_visible)
 
@@ -151,12 +157,12 @@ func set_hub_connected(is_connected: bool, base_url: String = "") -> void:
 			_hub_url_edit.text = _hub_base_url
 	if _hub_btn == null:
 		return
-	if is_connected:
-		_hub_btn.text = "Hub ▾"
-		_hub_btn.tooltip_text = "Hub connection · %s" % _hub_base_url
-	else:
-		_hub_btn.text = "Hub ▾"
-		_hub_btn.tooltip_text = "Connect / configure Hub (%s)" % _hub_base_url
+	_hub_btn.text = "Hub ▾"
+	_hub_btn.tooltip_text = (
+		"Hub connection · %s" % _hub_base_url
+		if is_connected
+		else "Connect / configure Hub (%s)" % _hub_base_url
+	)
 	_layout_for_drawer(drawer_open)
 
 
@@ -182,7 +188,6 @@ func bind_inspector_pane(pane: Control) -> void:
 
 
 func set_inspector_span(width_px: float) -> void:
-	## Clearance uses the Inspector's live width (content can exceed the 340 min).
 	_inspector_span = maxf(float(width_px), INSPECTOR_WIDTH)
 	_layout_for_drawer(drawer_open)
 
@@ -241,7 +246,6 @@ func set_projection_readout(h_axis: String, v_axis: String, preset: String, over
 		if vi >= 0:
 			_v_option.select(vi)
 	_syncing_axes = false
-	# Bottom pill: Overton only — never duplicate top-right telemetry.
 	if _overton_label:
 		_overton_label.text = overton_text
 		_layout_bottom_strip()
@@ -253,11 +257,11 @@ func set_projection_readout(h_axis: String, v_axis: String, preset: String, over
 			pair_label = "Trajectory (T × W)"
 		elif preset == AxisProjectionScript.PRESET_MULTIPLANE:
 			pair_label = "Multiplane (T × Y)"
-		_inset_synced.text = "Lens · %s  ·  SYNCED" % pair_label
+		var view_tag: String = "TOP" if lens_topdown else "FOLLOW"
+		_inset_synced.text = "Lens · %s  ·  %s" % [pair_label, view_tag]
 
 
 func set_telemetry(text: String) -> void:
-	## Top-right status pill only.
 	if _status_label:
 		_status_label.text = text
 
@@ -265,9 +269,16 @@ func set_telemetry(text: String) -> void:
 func sync_lens_cameras(main_camera: Camera3D) -> void:
 	if main_camera == null:
 		return
-	if _inset_camera:
-		_inset_camera.global_transform = main_camera.global_transform
-		_inset_camera.fov = main_camera.fov
+	if _inset_camera and inset_visible:
+		if lens_topdown:
+			var look_at_pt: Vector3 = main_camera.global_position + main_camera.global_transform.basis.z * -8.0
+			look_at_pt.y = 0.0
+			_inset_camera.global_position = Vector3(look_at_pt.x, 16.0, look_at_pt.z)
+			_inset_camera.look_at(look_at_pt, Vector3.FORWARD)
+			_inset_camera.fov = 50.0
+		else:
+			_inset_camera.global_transform = main_camera.global_transform
+			_inset_camera.fov = main_camera.fov
 	if _popout_camera and is_instance_valid(_popout_camera):
 		_popout_camera.global_transform = main_camera.global_transform
 		_popout_camera.fov = main_camera.fov
@@ -289,28 +300,27 @@ func get_state() -> Dictionary:
 		"drawer_open": drawer_open,
 		"inset_visible": inset_visible,
 		"popout_open": popout_open,
-		"active_tab": active_tab,
 		"lens_h": lens_h,
 		"lens_v": lens_v,
+		"lens_topdown": lens_topdown,
+		"filter_active": SandboxCorpusFilterScript.is_active(corpus_filter),
 		"headless": SynAxesThemeScript.is_headless_runtime(),
 	}
 
 
 func _layout_for_drawer(is_open: bool) -> void:
-	## Keep chrome clear of the floating inspector card (never overlap / clip).
 	var right_pad: float = right_clearance(is_open)
 	_layout_top_bar(right_pad)
-	_layout_filter_strip(right_pad)
 	if _hub_popover and _hub_popover.visible:
 		_position_hub_popover()
-	# Status pill only when drawer is closed — Inspector already shows the same line.
+	if _filter_popover and _filter_popover.visible:
+		_position_filter_popover()
 	if _status_pill:
 		_status_pill.visible = not is_open
 		_status_pill.offset_left = -INSPECTOR_MARGIN - maxf(_inspector_span, 340.0)
 		_status_pill.offset_right = -INSPECTOR_MARGIN
 		_status_pill.offset_top = 16.0
 		_status_pill.offset_bottom = 64.0
-	# Compact edge toggle only when closed; Hide lives in the Inspector header when open.
 	if _drawer_toggle:
 		_drawer_toggle.visible = not is_open
 		_drawer_toggle.offset_left = -132.0
@@ -324,11 +334,6 @@ func _layout_for_drawer(is_open: bool) -> void:
 		_inset_root.offset_right = -right_pad
 		_inset_root.offset_top = -INSPECTOR_MARGIN - INSET_H
 		_inset_root.offset_bottom = -INSPECTOR_MARGIN
-	if _show_lens_btn:
-		_show_lens_btn.offset_left = -right_pad - 110.0
-		_show_lens_btn.offset_right = -right_pad
-		_show_lens_btn.offset_top = -56.0
-		_show_lens_btn.offset_bottom = -16.0
 	_layout_bottom_strip()
 
 
@@ -347,7 +352,6 @@ func _layout_top_bar(right_pad: float) -> void:
 
 
 func _layout_bottom_strip() -> void:
-	## Left-aligned Overton pill — never collide with bottom-right Live Inset Lens.
 	if _bottom_strip == null:
 		return
 	_bottom_strip.anchor_left = 0.0
@@ -372,7 +376,7 @@ func _build_top_bar() -> void:
 	_top_pill.anchor_bottom = 0.0
 	_top_pill.offset_left = 16.0
 	_top_pill.offset_top = 16.0
-	_top_pill.offset_right = 640.0
+	_top_pill.offset_right = 720.0
 	_top_pill.offset_bottom = 68.0
 	_chrome.add_child(_top_pill)
 	var row := HBoxContainer.new()
@@ -404,10 +408,22 @@ func _build_top_bar() -> void:
 	_audit_btn.text = "Audit"
 	_audit_btn.toggled.connect(func(pressed: bool) -> void: audit_toggled.emit(pressed))
 	row.add_child(_audit_btn)
+	_filter_btn = Button.new()
+	_filter_btn.name = "FilterToggle"
+	_filter_btn.text = "Filter ▾"
+	_filter_btn.pressed.connect(_toggle_filter_popover)
+	row.add_child(_filter_btn)
 	_hub_btn = Button.new()
 	_hub_btn.text = "Hub ▾"
 	_hub_btn.pressed.connect(_toggle_hub_popover)
 	row.add_child(_hub_btn)
+	_lens_btn = Button.new()
+	_lens_btn.name = "LensToggle"
+	_lens_btn.toggle_mode = true
+	_lens_btn.text = "Lens"
+	_lens_btn.tooltip_text = "Optional auxiliary lens (off by default)"
+	_lens_btn.toggled.connect(func(pressed: bool) -> void: set_inset_visible(pressed))
+	row.add_child(_lens_btn)
 
 	_status_pill = PanelContainer.new()
 	_status_pill.name = "StatusPill"
@@ -433,8 +449,8 @@ func _build_top_bar() -> void:
 	_toast_label.anchor_bottom = 0.0
 	_toast_label.offset_left = -280.0
 	_toast_label.offset_right = 280.0
-	_toast_label.offset_top = 126.0
-	_toast_label.offset_bottom = 154.0
+	_toast_label.offset_top = 80.0
+	_toast_label.offset_bottom = 108.0
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
 	_chrome.add_child(_toast_label)
@@ -446,41 +462,6 @@ func _add_preset_btn(row: HBoxContainer, label_text: String, preset_id: String) 
 	btn.text = label_text
 	btn.pressed.connect(func() -> void: preset_requested.emit(preset_id))
 	row.add_child(btn)
-
-
-func _build_nav_rail() -> void:
-	_nav_pill = PanelContainer.new()
-	_nav_pill.name = "NavPill"
-	_nav_pill.mouse_filter = Control.MOUSE_FILTER_STOP
-	_nav_pill.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(18))
-	_nav_pill.anchor_left = 0.0
-	_nav_pill.anchor_top = 0.5
-	_nav_pill.anchor_right = 0.0
-	_nav_pill.anchor_bottom = 0.5
-	_nav_pill.offset_left = 16.0
-	_nav_pill.offset_top = -110.0
-	_nav_pill.offset_right = 78.0
-	_nav_pill.offset_bottom = 110.0
-	_chrome.add_child(_nav_pill)
-	var col := VBoxContainer.new()
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 10)
-	_nav_pill.add_child(col)
-	for tab_id in ["nav", "wgt", "proj", "audit"]:
-		var btn := Button.new()
-		btn.text = tab_id.to_upper()
-		btn.focus_mode = Control.FOCUS_NONE
-		var captured: String = tab_id
-		btn.pressed.connect(func() -> void:
-			active_tab = captured
-			nav_tab_selected.emit(captured)
-			if captured == "wgt":
-				set_drawer_open(true)
-			elif captured == "audit":
-				if _audit_btn:
-					_audit_btn.button_pressed = not _audit_btn.button_pressed
-		)
-		col.add_child(btn)
 
 
 func _build_bottom_strip() -> void:
@@ -510,7 +491,6 @@ func _build_drawer_toggle() -> void:
 
 
 func _ensure_inspector_header_close() -> void:
-	## Place Hide inside the Inspector card header (not floating over the 3D canvas).
 	if host == null:
 		return
 	if _inspector_close_btn != null and is_instance_valid(_inspector_close_btn):
@@ -551,17 +531,23 @@ func _build_inset_lens() -> void:
 	_inset_root.anchor_right = 1.0
 	_inset_root.anchor_bottom = 1.0
 	_inset_root.custom_minimum_size = Vector2(INSET_W, INSET_H)
+	_inset_root.visible = false
 	_chrome.add_child(_inset_root)
 	var col := VBoxContainer.new()
 	_inset_root.add_child(col)
 	var header := HBoxContainer.new()
 	col.add_child(header)
 	_inset_synced = Label.new()
-	_inset_synced.text = "Lens · Signal × Scale (W × Z)  ·  SYNCED"
+	_inset_synced.text = "Lens · Follow"
 	_inset_synced.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_inset_synced.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
 	_inset_synced.clip_text = true
 	header.add_child(_inset_synced)
+	_lens_view_btn = Button.new()
+	_lens_view_btn.text = "Top"
+	_lens_view_btn.tooltip_text = "Toggle follow camera vs top-down overview"
+	_lens_view_btn.pressed.connect(_toggle_lens_view)
+	header.add_child(_lens_view_btn)
 	var pop_btn := Button.new()
 	pop_btn.text = "Pop Out"
 	pop_btn.custom_minimum_size = Vector2(84, 0)
@@ -571,20 +557,9 @@ func _build_inset_lens() -> void:
 	hide_btn.text = "Hide"
 	hide_btn.pressed.connect(func() -> void: set_inset_visible(false))
 	header.add_child(hide_btn)
-	_show_lens_btn = Button.new()
-	_show_lens_btn.name = "ShowLensButton"
-	_show_lens_btn.text = "Show Lens"
-	_show_lens_btn.visible = false
-	_show_lens_btn.anchor_left = 1.0
-	_show_lens_btn.anchor_right = 1.0
-	_show_lens_btn.anchor_top = 1.0
-	_show_lens_btn.anchor_bottom = 1.0
-	_show_lens_btn.pressed.connect(func() -> void: set_inset_visible(true))
-	_chrome.add_child(_show_lens_btn)
 	if SynAxesThemeScript.is_headless_runtime():
 		_inset_root.visible = false
 		inset_visible = false
-		_show_lens_btn.visible = false
 		return
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
@@ -593,7 +568,7 @@ func _build_inset_lens() -> void:
 	col.add_child(holder)
 	_inset_viewport = SubViewport.new()
 	_inset_viewport.size = Vector2i(int(INSET_W - 24.0), int(INSET_H - 56.0))
-	_inset_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_inset_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_inset_viewport.transparent_bg = false
 	holder.add_child(_inset_viewport)
 	_share_world_into(_inset_viewport)
@@ -601,6 +576,18 @@ func _build_inset_lens() -> void:
 	_inset_camera.current = true
 	_inset_camera.fov = 45.0
 	_inset_viewport.add_child(_inset_camera)
+
+
+func _toggle_lens_view() -> void:
+	lens_topdown = not lens_topdown
+	if _lens_view_btn:
+		_lens_view_btn.text = "Follow" if lens_topdown else "Top"
+	if _inset_synced:
+		var base: String = _inset_synced.text
+		# Refresh tag via projection readout path next frame; set immediately too.
+		var tag: String = "TOP" if lens_topdown else "FOLLOW"
+		if base.find("·") >= 0:
+			_inset_synced.text = base.get_slice("·", 0).strip_edges() + " · " + tag
 
 
 func _share_world_into(target_viewport: SubViewport) -> void:
@@ -618,7 +605,7 @@ func _open_popout() -> void:
 		popout_toggled.emit(true)
 		return
 	_popout_window = Window.new()
-	_popout_window.title = "Lens · Signal × Scale [W × Z]"
+	_popout_window.title = "Lens"
 	_popout_window.size = Vector2i(520, 380)
 	_popout_window.min_size = Vector2i(360, 260)
 	_popout_window.close_requested.connect(_close_popout)
@@ -630,7 +617,7 @@ func _open_popout() -> void:
 	var col := VBoxContainer.new()
 	root.add_child(col)
 	var header := Label.new()
-	header.text = "Lens · Signal × Scale [W × Z]  ·  SYNCED"
+	header.text = "Lens  ·  SYNCED"
 	header.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_primary())
 	col.add_child(header)
 	var holder := SubViewportContainer.new()
@@ -676,24 +663,32 @@ func _on_v_selected(idx: int) -> void:
 	projection_axes_requested.emit(lens_h, v)
 
 
-func _build_filter_strip() -> void:
-	_filter_pill = PanelContainer.new()
-	_filter_pill.name = "CorpusFilterPill"
-	_filter_pill.mouse_filter = Control.MOUSE_FILTER_STOP
-	_filter_pill.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(12))
-	_filter_pill.anchor_left = 0.0
-	_filter_pill.anchor_right = 0.0
-	_filter_pill.anchor_top = 0.0
-	_filter_pill.anchor_bottom = 0.0
-	_chrome.add_child(_filter_pill)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	_filter_pill.add_child(row)
+func _build_filter_popover() -> void:
+	_filter_popover = PanelContainer.new()
+	_filter_popover.name = "CorpusFilterPopover"
+	_filter_popover.visible = false
+	_filter_popover.mouse_filter = Control.MOUSE_FILTER_STOP
+	_filter_popover.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(12))
+	_filter_popover.anchor_left = 0.0
+	_filter_popover.anchor_right = 0.0
+	_filter_popover.anchor_top = 0.0
+	_filter_popover.anchor_bottom = 0.0
+	_chrome.add_child(_filter_popover)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	_filter_popover.add_child(col)
+	var title := Label.new()
+	title.text = "Corpus Filter"
+	title.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_primary())
+	col.add_child(title)
 	_filter_edit = LineEdit.new()
-	_filter_edit.placeholder_text = "Filter title / id"
-	_filter_edit.custom_minimum_size = Vector2(160, 0)
+	_filter_edit.placeholder_text = "Search title or id"
+	_filter_edit.custom_minimum_size = Vector2(240, 0)
 	_filter_edit.text_changed.connect(_on_filter_query_changed)
-	row.add_child(_filter_edit)
+	col.add_child(_filter_edit)
+	var modes := HBoxContainer.new()
+	modes.add_theme_constant_override("separation", 6)
+	col.add_child(modes)
 	for mode_id in [
 		SandboxCorpusFilterScript.MODE_ALL,
 		SandboxCorpusFilterScript.MODE_OVERRIDDEN,
@@ -705,20 +700,33 @@ func _build_filter_strip() -> void:
 		btn.set_meta("filter_mode", mode_id)
 		btn.pressed.connect(_on_filter_mode_pressed.bind(mode_id))
 		_filter_mode_btns[mode_id] = btn
-		row.add_child(btn)
+		modes.add_child(btn)
+	var close_btn := Button.new()
+	close_btn.text = "Close"
+	close_btn.pressed.connect(func() -> void: _filter_popover.visible = false)
+	col.add_child(close_btn)
 	_sync_filter_ui()
 
 
-func _layout_filter_strip(right_pad: float) -> void:
-	if _filter_pill == null:
+func _toggle_filter_popover() -> void:
+	if _filter_popover == null:
 		return
-	var host_w: float = host.size.x if host != null and host.size.x > 1.0 else 1440.0
-	var max_right: float = host_w - right_pad - 8.0
-	_filter_pill.offset_left = 16.0
-	_filter_pill.offset_top = 76.0
-	_filter_pill.offset_bottom = 118.0
-	var content_w: float = _filter_pill.get_combined_minimum_size().x
-	_filter_pill.offset_right = minf(16.0 + maxf(content_w, 280.0), max_right)
+	_filter_popover.visible = not _filter_popover.visible
+	if _filter_popover.visible:
+		if _hub_popover:
+			_hub_popover.visible = false
+		_position_filter_popover()
+		if _filter_edit:
+			_filter_edit.grab_focus()
+
+
+func _position_filter_popover() -> void:
+	if _filter_popover == null or _top_pill == null:
+		return
+	_filter_popover.offset_left = maxf(_top_pill.offset_right - 280.0, 16.0)
+	_filter_popover.offset_top = 76.0
+	_filter_popover.offset_right = _filter_popover.offset_left + 280.0
+	_filter_popover.offset_bottom = 230.0
 
 
 func _sync_filter_ui() -> void:
@@ -728,10 +736,17 @@ func _sync_filter_ui() -> void:
 	for key in _filter_mode_btns.keys():
 		var btn: Button = _filter_mode_btns[key]
 		btn.set_pressed_no_signal(str(key) == mode_id)
+	if _filter_btn:
+		var active: bool = SandboxCorpusFilterScript.is_active(corpus_filter)
+		_filter_btn.text = "Filter ·" if active else "Filter ▾"
+		_filter_btn.tooltip_text = (
+			"Filter active" if active else "Filter corpus by title, id, or weight state"
+		)
 
 
 func _on_filter_query_changed(new_text: String) -> void:
 	corpus_filter["query"] = new_text.strip_edges()
+	_sync_filter_ui()
 	corpus_filter_changed.emit(SandboxCorpusFilterScript.normalize_state(corpus_filter))
 
 
@@ -769,8 +784,6 @@ func _build_hub_popover() -> void:
 	col.add_child(presets)
 	for url in SandboxHubPopoverScript.DEFAULT_URLS:
 		var pbtn := Button.new()
-		pbtn.text = url.get_file() if url.find(":") >= 0 else url
-		# Show port for clarity.
 		pbtn.text = url.replace("http://127.0.0.1:", ":")
 		pbtn.pressed.connect(func() -> void: _hub_url_edit.text = url)
 		presets.add_child(pbtn)
@@ -797,6 +810,8 @@ func _toggle_hub_popover() -> void:
 		return
 	_hub_popover.visible = not _hub_popover.visible
 	if _hub_popover.visible:
+		if _filter_popover:
+			_filter_popover.visible = false
 		if _hub_url_edit:
 			_hub_url_edit.text = _hub_base_url
 		_position_hub_popover()

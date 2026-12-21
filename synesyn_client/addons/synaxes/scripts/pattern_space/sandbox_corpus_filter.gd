@@ -23,6 +23,14 @@ static func normalize_state(raw: Dictionary) -> Dictionary:
 	return out
 
 
+static func is_active(filter_state: Dictionary) -> bool:
+	var state: Dictionary = normalize_state(filter_state)
+	return (
+		not str(state.get("query", "")).is_empty()
+		or str(state.get("mode", MODE_ALL)) != MODE_ALL
+	)
+
+
 static func matches_closure(
 	closure_id: String,
 	weight: Dictionary,

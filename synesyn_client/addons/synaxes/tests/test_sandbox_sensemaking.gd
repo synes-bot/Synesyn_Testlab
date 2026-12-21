@@ -164,6 +164,10 @@ func _test_corpus_filter_modes() -> bool:
 		return false
 	if SandboxCorpusFilterScript.matches_closure("clo_n", w_norm, {"title": "Other"}, {"mode": "all", "query": "flusser"}):
 		return false
+	if SandboxCorpusFilterScript.is_active({"query": "", "mode": "all"}):
+		return false
+	if not SandboxCorpusFilterScript.is_active({"query": "x", "mode": "all"}):
+		return false
 	return true
 
 
@@ -186,16 +190,24 @@ func _test_hud_filter_and_hub_popover() -> bool:
 	host.add_child(hud)
 	hud.configure(host, null, null)
 	hud.build_chrome()
-	var filter_pill: PanelContainer = host.find_child("CorpusFilterPill", true, false) as PanelContainer
+	var filter_pop: PanelContainer = host.find_child("CorpusFilterPopover", true, false) as PanelContainer
 	var hub_pop: PanelContainer = host.find_child("HubConnectionPopover", true, false) as PanelContainer
-	if filter_pill == null or hub_pop == null:
+	var filter_btn: Button = host.find_child("FilterToggle", true, false) as Button
+	if filter_pop == null or hub_pop == null or filter_btn == null:
+		host.queue_free()
+		return false
+	if host.find_child("CorpusFilterPill", true, false) != null:
 		host.queue_free()
 		return false
 	hud.set_corpus_filter({"query": "design", "mode": "overridden"})
 	var state: Dictionary = hud.get_corpus_filter()
 	var ok: bool = str(state.get("query", "")) == "design" and str(state.get("mode", "")) == "overridden"
+	ok = ok and SandboxCorpusFilterScript.is_active(state)
+	ok = ok and str(filter_btn.text).find("Filter") >= 0 and str(filter_btn.text).find("·") >= 0
+	hud.call("_toggle_filter_popover")
+	ok = ok and filter_pop.visible
 	hud.call("_toggle_hub_popover")
-	ok = ok and hub_pop.visible
+	ok = ok and hub_pop.visible and not filter_pop.visible
 	host.queue_free()
 	return ok
 

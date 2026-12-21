@@ -72,26 +72,14 @@ signal projection_changed(h_axis: String, v_axis: String, preset: String)
 @onready var _pole_right: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/PoleRight
 @onready var _pole_top: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/PoleTop
 @onready var _pole_bottom: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/PoleBottom
-@onready var _audit_toggle: CheckButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/AuditLensToggle
 @onready var _status_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/StatusLabel
 @onready var _overton_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OvertonLabel
-@onready var _reanchor_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ReanchorButton
 @onready var _t_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/TAxisLabel
 @onready var _t_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/TAxisSlider
 @onready var _y_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/YAxisLabel
 @onready var _y_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/YAxisSlider
 @onready var _z_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ZScaleLabel
 @onready var _z_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ZScaleSlider
-@onready var _proj_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionLabel
-@onready var _preset_multiplane: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets/PresetMultiplane
-@onready var _preset_signal: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets/PresetSignalScale
-@onready var _preset_trajectory: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets/PresetTrajectory
-@onready var _h_axis_option: OptionButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionAxes/HAxisOption
-@onready var _v_axis_option: OptionButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionAxes/VAxisOption
-@onready var _grid_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/GridModeLabel
-@onready var _grid_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/GridModeButton
-@onready var _oscillate_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProxistanceRow/OscillateButton
-@onready var _lineage_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProxistanceRow/LineageButton
 @onready var _selection_title: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/SelectionTitle
 @onready var _component_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ComponentBreakdown
 @onready var _rules_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/RuleReasons
@@ -133,7 +121,6 @@ var _proj_preset: String = AxisProjectionScript.PRESET_MULTIPLANE
 var _proj_blend: float = 1.0
 var _proj_from_by_id: Dictionary = {}
 var _proj_to_by_id: Dictionary = {}
-var _syncing_proj_ui: bool = false
 var _hud: Node = null
 var _corpus: Node = null
 var _sense: Node = null
@@ -148,7 +135,6 @@ func _ready() -> void:
 	_rig.focal_plane_changed.connect(_on_focal_plane_changed)
 	_ensure_floor_plane()
 	_bind_inspector_controls()
-	_setup_projection_ui()
 	_init_nordic_chrome()
 	SandboxVisualsScript.ensure_reference_axes(_world_root)
 	_ensure_override_above_fold()
@@ -171,8 +157,7 @@ func _ready() -> void:
 	call_deferred("_bootstrap_hub_connection")
 
 func _bind_inspector_controls() -> void:
-	if _audit_toggle:
-		_audit_toggle.toggled.connect(func(pressed: bool) -> void: _set_audit_lens(pressed))
+	## Projection / Audit live solely in the top bar HUD.
 	if _override_button:
 		_override_button.pressed.connect(_on_override_pressed)
 	if _revert_button:
@@ -184,14 +169,6 @@ func _bind_inspector_controls() -> void:
 		_t_slider.value_changed.connect(_on_t_slider_changed)
 	if _y_slider:
 		_y_slider.value_changed.connect(_on_y_slider_changed)
-	if _reanchor_button:
-		_reanchor_button.pressed.connect(_on_reanchor_pressed)
-	if _grid_button:
-		_grid_button.pressed.connect(_on_grid_mode_pressed)
-	if _oscillate_button:
-		_oscillate_button.pressed.connect(_on_oscillate_pressed)
-	if _lineage_button:
-		_lineage_button.pressed.connect(_on_lineage_pressed)
 
 func _init_nordic_chrome() -> void:
 	theme = SynAxesThemeScript.build_theme()
@@ -410,28 +387,18 @@ func _update_status() -> void:
 func _refresh_axis_labels() -> void:
 	if _rig != null and _z_label != null:
 		var discrete: Dictionary = _rig.continuous_to_discrete()
-		_z_label.text = "Z %.2f (%s) · plane %d · τ=%.2f" % [
+		_z_label.text = "Z %.2f (%s) · grain plane %d" % [
 			float(_rig.z_scale),
 			str(discrete.get("pole", "")),
 			int(_rig.snap_plane_index),
-			float(discrete.get("blend_tau", 0.0)),
 		]
 	var t_off: float = float(_stance.get("t_offset", 0.0))
 	if _t_label:
-		_t_label.text = "T %.2f (%s) · scrub Past ↔ Future" % [t_off, NavStanceScript.t_pole_label(t_off)]
+		_t_label.text = "T %.2f (%s) · Past ↔ Future" % [t_off, NavStanceScript.t_pole_label(t_off)]
 	var y_off: float = float(_stance.get("y_stratum", 0.0))
 	if _y_label:
 		_y_label.text = "Y %.2f (%s) · Distal / Deep" % [y_off, NavStanceScript.y_pole_label(y_off)]
-	if _grid_label:
-		_grid_label.text = "Grid: %s" % str(_stance.get("grid_mode", NavStanceScript.GRID_CLOSURE_MAP))
 	var poles: Dictionary = AxisProjectionScript.pole_labels(_proj_h, _proj_v)
-	var preset_label: String = _proj_preset
-	if preset_label.is_empty():
-		preset_label = "%s×%s" % [_proj_h, _proj_v]
-	elif AxisProjectionScript.PRESETS.has(preset_label):
-		preset_label = str(AxisProjectionScript.PRESETS[preset_label].get("label", preset_label))
-	if _proj_label:
-		_proj_label.text = "Projection: %s" % preset_label
 	if _pole_left:
 		_pole_left.text = str(poles.get("h_left", ""))
 	if _pole_right:
@@ -441,17 +408,16 @@ func _refresh_axis_labels() -> void:
 	if _pole_bottom:
 		_pole_bottom.text = str(poles.get("v_bottom", ""))
 	SandboxVisualsScript.sync_reference_axis_labels(_world_root, poles)
-	var anchor_id: String = str(_overton.get("anchor_id", "")).strip_edges()
-	if anchor_id.is_empty():
-		anchor_id = "(none)"
+	var anchor_raw: String = str(_overton.get("anchor_id", "")).strip_edges()
+	var anchor_meta: Dictionary = _meta_by_id.get(anchor_raw, {}) if typeof(_meta_by_id.get(anchor_raw, {})) == TYPE_DICTIONARY else {}
+	var anchor_label: String = "(none)"
+	if not anchor_raw.is_empty():
+		anchor_label = SandboxHubBridgeScript.short_display_name(anchor_raw, anchor_meta)
 	var depth_i: int = int(_overton.get("reanchor_depth", 0))
-	var fp: String = str(_overton.get("seed_fingerprint", "")).strip_edges()
-	var overton_text: String = "Window of Overton · %s · depth %d" % [anchor_id, depth_i]
-	if not fp.is_empty():
-		overton_text += " · fp=%s" % fp.substr(0, 12)
+	var overton_text: String = "Window of Overton · %s · depth %d" % [anchor_label, depth_i]
 	if _overton_label:
 		_overton_label.text = overton_text
-	var hud_overton: String = "Overton  ·  %s  ·  depth %d  ·  %s×%s" % [anchor_id, depth_i, _proj_h, _proj_v]
+	var hud_overton: String = "Overton  ·  %s  ·  depth %d  ·  %s×%s" % [anchor_label, depth_i, _proj_h, _proj_v]
 	if _hud and _hud.has_method("set_projection_readout"):
 		_hud.set_projection_readout(_proj_h, _proj_v, _proj_preset, hud_overton)
 
@@ -679,7 +645,6 @@ func set_projection(h_axis: String, v_axis: String, instant: bool = false) -> vo
 	_proj_h = str(pair.get("h_axis", AxisProjectionScript.AXIS_T))
 	_proj_v = str(pair.get("v_axis", AxisProjectionScript.AXIS_Y))
 	_proj_preset = ""
-	_sync_projection_option_ui()
 	_capture_projection_to()
 	if instant:
 		_proj_blend = 1.0
@@ -696,7 +661,6 @@ func apply_projection_preset(preset_id: String, instant: bool = false) -> void:
 	_proj_h = str(pair.get("h_axis", AxisProjectionScript.AXIS_T))
 	_proj_v = str(pair.get("v_axis", AxisProjectionScript.AXIS_Y))
 	_proj_preset = str(pair.get("preset", AxisProjectionScript.PRESET_MULTIPLANE))
-	_sync_projection_option_ui()
 	_capture_projection_to()
 	if instant:
 		_proj_blend = 1.0
@@ -706,54 +670,6 @@ func apply_projection_preset(preset_id: String, instant: bool = false) -> void:
 		_apply_projected_positions(0.0)
 	_refresh_axis_labels()
 	projection_changed.emit(_proj_h, _proj_v, _proj_preset)
-
-func _setup_projection_ui() -> void:
-	if _h_axis_option:
-		_h_axis_option.clear()
-		for axis_id in AxisProjectionScript.AXES:
-			_h_axis_option.add_item(axis_id)
-		_h_axis_option.item_selected.connect(_on_h_axis_selected)
-	if _v_axis_option:
-		_v_axis_option.clear()
-		for axis_id in AxisProjectionScript.AXES:
-			_v_axis_option.add_item(axis_id)
-		_v_axis_option.item_selected.connect(_on_v_axis_selected)
-	# Floating HUD owns primary preset clicks; keep inspector buttons as mirrors.
-	if _preset_multiplane:
-		_preset_multiplane.pressed.connect(func() -> void: apply_projection_preset(AxisProjectionScript.PRESET_MULTIPLANE))
-	if _preset_signal:
-		_preset_signal.pressed.connect(func() -> void: apply_projection_preset(AxisProjectionScript.PRESET_SIGNAL_SCALE))
-	if _preset_trajectory:
-		_preset_trajectory.pressed.connect(func() -> void: apply_projection_preset(AxisProjectionScript.PRESET_TRAJECTORY))
-	_sync_projection_option_ui()
-
-func _sync_projection_option_ui() -> void:
-	_syncing_proj_ui = true
-	if _h_axis_option:
-		_h_axis_option.select(AxisProjectionScript.AXES.find(_proj_h))
-	if _v_axis_option:
-		_v_axis_option.select(AxisProjectionScript.AXES.find(_proj_v))
-	_syncing_proj_ui = false
-
-func _on_h_axis_selected(idx: int) -> void:
-	if _syncing_proj_ui:
-		return
-	var h: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_T
-	# Picking the axis already on V swaps slots so H != V always holds.
-	if h == _proj_v:
-		set_projection(h, _proj_h)
-	else:
-		set_projection(h, _proj_v)
-
-func _on_v_axis_selected(idx: int) -> void:
-	if _syncing_proj_ui:
-		return
-	var v: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_Y
-	# Picking the axis already on H swaps slots so H != V always holds.
-	if v == _proj_h:
-		set_projection(_proj_v, v)
-	else:
-		set_projection(_proj_h, v)
 
 func _capture_projection_from() -> void:
 	_proj_from_by_id.clear()
@@ -868,8 +784,6 @@ func _make_quarantine_node(closure_id: String, _weight: Dictionary, slot: int, t
 func _set_audit_lens(pressed: bool) -> void:
 	_show_gated = pressed
 	_stance = NavStanceScript.with_updates(_stance, {"audit_lens": pressed})
-	if _audit_toggle:
-		_audit_toggle.set_pressed_no_signal(pressed)
 	if _hud and _hud.has_method("set_audit_pressed"):
 		_hud.set_audit_pressed(pressed)
 	_rebuild_visuals()
@@ -881,10 +795,6 @@ func _set_audit_lens(pressed: bool) -> void:
 func select_closure(closure_id: String) -> void:
 	_selected_closure_id = String(closure_id).strip_edges()
 	_overton = WindowOfOvertonScript.set_preview(_overton, _selected_closure_id)
-	if _reanchor_button:
-		_reanchor_button.disabled = _selected_closure_id.is_empty()
-	if _lineage_button:
-		_lineage_button.disabled = _selected_closure_id.is_empty()
 	_update_inspector(get_weight(_selected_closure_id))
 	if _sense and not _selected_closure_id.is_empty():
 		_sense.on_closure_selected(_selected_closure_id)
@@ -896,25 +806,22 @@ func _on_hub_connect_requested(base_url: String) -> void:
 	if _sense:
 		_sense.apply_hub_base_url(base_url)
 
-func _on_grid_mode_pressed() -> void:
+## Kept for headless / proxistance unit coverage — not bound in the researcher Inspector.
+func cycle_grid_mode() -> void:
 	_stance = DualGridControllerScript.cycle_grid_mode(_stance)
 	_morph_t = 0.0
 	_refresh_axis_labels()
 	_rebuild_visuals()
 	stance_changed.emit(get_stance())
 
-func _on_oscillate_pressed() -> void:
+func toggle_y_z_oscillate() -> void:
 	if _oscillating:
 		_stance = ProxistanceOperatorScript.oscillate_release(_stance)
 		_oscillating = false
-		if _oscillate_button:
-			_oscillate_button.text = "Oscillate Y↔Z"
 	else:
 		var toward_deep: bool = float(_stance.get("y_stratum", 0.0)) >= 0.0
 		_stance = ProxistanceOperatorScript.oscillate_start(_stance, toward_deep)
 		_oscillating = true
-		if _oscillate_button:
-			_oscillate_button.text = "Release Oscillate"
 	if _rig != null:
 		_rig.set_z_scale(float(_stance.get("z_scale", 0.55)))
 	if _y_slider:
@@ -923,10 +830,10 @@ func _on_oscillate_pressed() -> void:
 	_rebuild_visuals()
 	stance_changed.emit(get_stance())
 
-func _on_reanchor_pressed() -> void:
+func reanchor_here_and_now() -> void:
 	await SandboxProxistanceBridgeScript.run_reanchor(self)
 
-func _on_lineage_pressed() -> void:
+func fetch_lineage_for_selection() -> void:
 	await SandboxProxistanceBridgeScript.run_lineage(self)
 
 func _update_inspector(weight: Variant) -> void:

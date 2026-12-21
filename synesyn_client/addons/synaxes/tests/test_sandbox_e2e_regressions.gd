@@ -186,6 +186,7 @@ func _test_floor_poles_follow_projection() -> bool:
 
 
 func _test_audit_toggles_stay_synced() -> bool:
+	## Top-bar Audit is the single source of truth (Inspector duplicate removed).
 	var packed: PackedScene = load("res://addons/synaxes/scenes/weight_axis_sandbox.tscn") as PackedScene
 	if packed == null:
 		return false
@@ -193,20 +194,28 @@ func _test_audit_toggles_stay_synced() -> bool:
 	root.add_child(sandbox)
 	await process_frame
 	await process_frame
-	sandbox.call("_set_audit_lens", true)
-	var audit_toggle: CheckButton = sandbox.get_node_or_null(
-		"SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/AuditLensToggle"
-	) as CheckButton
 	var hud: Node = sandbox.get("_hud")
-	var ok: bool = audit_toggle != null and audit_toggle.button_pressed
-	if hud != null and hud.has_method("set_audit_pressed"):
-		# Inspector → HUD already synced via _set_audit_lens; flip via HUD signal path.
-		sandbox.call("_set_audit_lens", false)
-		ok = ok and (not audit_toggle.button_pressed)
-		sandbox.call("_set_audit_lens", true)
-		ok = ok and audit_toggle.button_pressed
-	else:
-		ok = false
+	if hud == null or not hud.has_method("set_audit_pressed"):
+		sandbox.queue_free()
+		return false
+	sandbox.call("_set_audit_lens", true)
+	var ok: bool = bool(sandbox.get("_show_gated"))
+	var top: PanelContainer = sandbox.find_child("TopPill", true, false) as PanelContainer
+	var found_audit := false
+	if top != null:
+		for child in top.find_children("*", "Button", true, false):
+			if child is Button and str(child.text).begins_with("Audit"):
+				found_audit = true
+				ok = ok and bool((child as Button).button_pressed)
+				break
+	ok = ok and found_audit
+	sandbox.call("_set_audit_lens", false)
+	ok = ok and (not bool(sandbox.get("_show_gated")))
+	# Inspector must not reintroduce a duplicate Audit control.
+	ok = ok and (
+		sandbox.find_child("AuditLensToggle", true, false) == null
+		and sandbox.find_child("NavPill", true, false) == null
+	)
 	sandbox.queue_free()
 	return ok
 
