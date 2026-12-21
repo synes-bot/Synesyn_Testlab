@@ -19,9 +19,10 @@ func _run() -> void:
 	failures += _expect(_test_palette_hex_values(), "Nordic mineral palette hex")
 	failures += _expect(_test_theme_build(), "programmatic Theme build")
 	failures += _expect(_test_hud_controller_state(), "HUD drawer / lens state")
+	failures += _expect(_test_hud_layout_offsets(), "HUD layout offsets vs drawer")
 	failures += _expect(_test_projection_depth_bounds(), "all 6 pairs depth frustum bounds")
 	if failures == 0:
-		print("PASS: test_synaxes_theme_and_hud (%d checks)" % 4)
+		print("PASS: test_synaxes_theme_and_hud (%d checks)" % 5)
 		quit(0)
 	else:
 		printerr("FAIL: test_synaxes_theme_and_hud (%d failures)" % failures)
@@ -45,8 +46,9 @@ func _test_palette_hex_values() -> bool:
 		"override": "#C77734",
 		"quarantine": "#B34B45",
 		"graphite": "#353B47",
-		"canvas_zenith": "#F7F8FA",
-		"canvas_horizon": "#EEF1F6",
+		"canvas_zenith": "#EEF2F7",
+		"canvas_horizon": "#E7ECF3",
+		"chunk_ink": "#3A4659",
 		"ink_primary": "#181E29",
 	}
 	for key in expected.keys():
@@ -54,6 +56,9 @@ func _test_palette_hex_values() -> bool:
 			return false
 	var ochre: Color = SynAxesThemeScript.color_override()
 	if absf(ochre.r - 199.0 / 255.0) > 0.02:
+		return false
+	var frost: Color = SynAxesThemeScript.color_frost_fill()
+	if absf(frost.a - 0.88) > 0.001:
 		return false
 	return true
 
@@ -67,6 +72,13 @@ func _test_theme_build() -> bool:
 	var env: Environment = SynAxesThemeScript.make_daylight_environment()
 	if env == null or env.background_mode != Environment.BG_COLOR:
 		return false
+	if absf(env.tonemap_exposure - 0.9) > 0.02:
+		return false
+	if absf(env.ambient_light_energy - 0.68) > 0.02:
+		return false
+	var mist: Color = SynAxesThemeScript.color_canvas_horizon()
+	if absf(env.background_color.r - mist.r) > 0.02:
+		return false
 	return true
 
 
@@ -75,6 +87,8 @@ func _test_hud_controller_state() -> bool:
 	# Headless-safe: configure without building SubViewport lenses.
 	var state: Dictionary = hud.get_state()
 	if not state.has("drawer_open") or not state.has("inset_visible") or not state.has("popout_open"):
+		return false
+	if bool(state.get("drawer_open", true)):
 		return false
 	if not bool(state.get("headless", false)) and DisplayServer.get_name() == "headless":
 		return false
@@ -89,6 +103,58 @@ func _test_hud_controller_state() -> bool:
 	if bool(hud.get("popout_open")) and SynAxesThemeScript.is_headless_runtime():
 		return false
 	hud.free()
+	return true
+
+
+func _test_hud_layout_offsets() -> bool:
+	var host := Control.new()
+	host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.size = Vector2(1440, 900)
+	root.add_child(host)
+	var hud: Node = SandboxHudControllerScript.new()
+	host.add_child(hud)
+	hud.configure(host, null, null)
+	hud.build_chrome()
+	if bool(hud.get("drawer_open")):
+		host.queue_free()
+		return false
+	var status: PanelContainer = host.find_child("StatusPill", true, false)
+	var inset: PanelContainer = host.find_child("LiveInsetLens", true, false)
+	var bottom: PanelContainer = host.find_child("BottomStrip", true, false)
+	if status == null or inset == null or bottom == null:
+		host.queue_free()
+		return false
+	# Closed: status/inset hug the right edge with 16px margin.
+	if absf(status.offset_right + 16.0) > 0.5:
+		host.queue_free()
+		return false
+	if absf(inset.offset_right + 16.0) > 0.5:
+		host.queue_free()
+		return false
+	if absf(inset.offset_left + 16.0 + 320.0) > 0.5:
+		host.queue_free()
+		return false
+	# Telemetry must not appear in the Overton bottom pill.
+	hud.set_telemetry("• 8 closures · 3 chunks")
+	hud.set_projection_readout(
+		AxisProjectionScript.AXIS_T,
+		AxisProjectionScript.AXIS_Y,
+		AxisProjectionScript.PRESET_MULTIPLANE,
+		"Overton · clo_demo · depth 0 · T×Y"
+	)
+	var overton_label: Label = bottom.get_child(0) if bottom.get_child_count() > 0 else null
+	if overton_label == null or str(overton_label.text).find("8 closures") >= 0:
+		host.queue_free()
+		return false
+	hud.set_drawer_open(true, false)
+	# Open: inset shifts left of the 340px inspector + margins (16+340+16=372).
+	if absf(inset.offset_right + 372.0) > 0.5:
+		host.queue_free()
+		return false
+	if absf(status.offset_right + 372.0) > 0.5:
+		host.queue_free()
+		return false
+	host.queue_free()
 	return true
 
 

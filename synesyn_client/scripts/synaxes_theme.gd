@@ -5,8 +5,9 @@ extends RefCounted
 
 class_name SynAxesTheme
 
-const HEX_CANVAS_ZENITH := "#F7F8FA"
-const HEX_CANVAS_HORIZON := "#EEF1F6"
+const HEX_CANVAS_ZENITH := "#EEF2F7"
+const HEX_CANVAS_HORIZON := "#E7ECF3"
+const HEX_CHUNK_INK := "#3A4659"
 const HEX_GRID := "#D0D7E2"
 const HEX_GRID_TICK := "#9AA5B8"
 const HEX_HAIRLINE := "#D8DEE8"
@@ -25,7 +26,7 @@ const FONT_SANS_BOLD_PATH := "res://tools/fonts/Inter/static/Inter_18pt-SemiBold
 const FONT_MONO_PATH := "res://tools/fonts/Roboto_Mono/static/RobotoMono-Regular.ttf"
 
 const CORNER_RADIUS := 12
-const FROST_ALPHA := 0.86
+const FROST_ALPHA := 0.88
 
 
 static func hex(color_hex: String, alpha: float = 1.0) -> Color:
@@ -90,6 +91,10 @@ static func color_frost_fill() -> Color:
 	return Color(1.0, 1.0, 1.0, FROST_ALPHA)
 
 
+static func color_chunk_ink() -> Color:
+	return hex(HEX_CHUNK_INK)
+
+
 static func color_hairline() -> Color:
 	return hex(HEX_HAIRLINE)
 
@@ -114,6 +119,7 @@ static func palette_hex_map() -> Dictionary:
 	return {
 		"canvas_zenith": HEX_CANVAS_ZENITH,
 		"canvas_horizon": HEX_CANVAS_HORIZON,
+		"chunk_ink": HEX_CHUNK_INK,
 		"grid": HEX_GRID,
 		"grid_tick": HEX_GRID_TICK,
 		"hairline": HEX_HAIRLINE,
@@ -217,14 +223,15 @@ static func build_theme() -> Theme:
 
 
 static func make_daylight_environment() -> Environment:
+	## Cool architectural mist — avoid washed-out pure white from high exposure.
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = color_canvas_horizon()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.95, 0.96, 0.98)
-	env.ambient_light_energy = 0.95
+	env.ambient_light_color = color_canvas_zenith()
+	env.ambient_light_energy = 0.68
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.02
+	env.tonemap_exposure = 0.9
 	env.glow_enabled = false
 	env.ssao_enabled = false
 	return env
@@ -247,3 +254,13 @@ static func style_label3d_ink(label: Label3D, primary: bool = true) -> void:
 	label.outline_modulate = Color(1, 1, 1, 0.92)
 	label.outline_size = 8
 	label.font_size = 26 if primary else 22
+
+
+static func style_label3d_chunk(label: Label3D) -> void:
+	## Dark slate ink for chunk halo badges on the cool mist canvas.
+	if label == null:
+		return
+	label.modulate = color_chunk_ink()
+	label.outline_modulate = Color(1, 1, 1, 0.96)
+	label.outline_size = 10
+	label.font_size = 24

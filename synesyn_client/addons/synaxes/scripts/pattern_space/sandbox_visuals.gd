@@ -53,7 +53,7 @@ static func body_material(visual_state: String, magnitude: float, dominant: Stri
 	material.emission_enabled = true
 	material.emission = base
 	material.emission_energy = 0.18 + magnitude * 0.35
-	material.render_priority = 1
+	material.render_priority = 2
 	return material
 
 
@@ -99,23 +99,28 @@ static func make_chunk_node(
 	index: int,
 	soft_background: bool = false
 ) -> Node3D:
-	## CDCP manifold envelopes sit behind singulars and never occlude them.
+	## CDCP manifold envelopes sit behind singulars (−Z) and never occlude them.
 	var root := Node3D.new()
 	root.name = "Chunk_%d" % index
 	var angle: float = float(index) * 0.85
 	var radius: float = 2.15 + float(index % 4) * 0.48
-	# Slight depth bias only — keep envelopes framing the plane without burying singulars.
-	root.position = Vector3(cos(angle) * radius, 0.28, sin(angle) * radius + 0.55)
+	# Camera sits at +Z — push discs behind the singular plane so orbs stay readable.
+	var depth_behind: float = -(1.35 + float(index % 3) * 0.4)
+	root.position = Vector3(cos(angle) * radius, 0.04, depth_behind + sin(angle) * radius * 0.22)
 	var mag: float = float(entity.get("effective_magnitude", 0.4))
 	var member_count: int = int(entity.get("member_count", entity.get("count", 2)))
-	var envelope_r: float = 0.42 + mag * 0.38 + float(mini(member_count, 8)) * 0.04
-	var env_alpha: float = 0.16 if soft_background else 0.2
+	var envelope_r: float = 0.38 + mag * 0.32 + float(mini(member_count, 8)) * 0.035
+	if soft_background:
+		envelope_r *= 0.88
+	var env_alpha: float = 0.11 if soft_background else 0.18
 	var envelope := MeshInstance3D.new()
 	envelope.name = "ClusterEnvelope"
 	var sphere := SphereMesh.new()
 	sphere.radius = envelope_r
 	sphere.height = envelope_r * 2.0
 	envelope.mesh = sphere
+	# Soft flat disc — keep Y thin so singulars clear above the halo.
+	envelope.scale = Vector3(1.0, 0.14 if soft_background else 0.22, 1.0)
 	var env_mat := StandardMaterial3D.new()
 	var indigo := SynAxesThemeScript.color_provenance()
 	env_mat.albedo_color = Color(indigo.r, indigo.g, indigo.b, env_alpha)
@@ -124,7 +129,7 @@ static func make_chunk_node(
 	env_mat.render_priority = -2
 	env_mat.emission_enabled = true
 	env_mat.emission = indigo
-	env_mat.emission_energy = 0.08 + mag * 0.15
+	env_mat.emission_energy = 0.06 + mag * 0.12
 	env_mat.roughness = 0.85
 	envelope.material_override = env_mat
 	root.add_child(envelope)
@@ -134,10 +139,10 @@ static func make_chunk_node(
 	ring_mesh.radius = envelope_r + 0.1
 	ring_mesh.height = ring_mesh.radius * 2.0
 	ring.mesh = ring_mesh
-	ring.scale = Vector3(1.0, 0.12, 1.0)
+	ring.scale = Vector3(1.0, 0.08 if soft_background else 0.12, 1.0)
 	var ring_mat := StandardMaterial3D.new()
 	var tick := SynAxesThemeScript.color_grid_tick()
-	ring_mat.albedo_color = Color(tick.r, tick.g, tick.b, 0.55 if soft_background else 0.7)
+	ring_mat.albedo_color = Color(tick.r, tick.g, tick.b, 0.4 if soft_background else 0.65)
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	ring_mat.render_priority = -2
@@ -148,9 +153,9 @@ static func make_chunk_node(
 	label.text = str(entity.get("badge", "chunk"))
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = Vector3(0.0, envelope_r + 0.28, 0.0)
-	label.render_priority = -1
-	SynAxesThemeScript.style_label3d_ink(label, false)
+	label.position = Vector3(0.0, envelope_r * envelope.scale.y + 0.42, 0.05)
+	label.render_priority = 1
+	SynAxesThemeScript.style_label3d_chunk(label)
 	root.add_child(label)
 	var pick := StaticBody3D.new()
 	pick.name = "PickBody"
@@ -188,7 +193,8 @@ static func make_closure_node(
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.28 + magnitude * 0.45
+	# Slightly bolder orb scale so singulars read clearly above soft chunk discs.
+	sphere.radius = 0.32 + magnitude * 0.5
 	sphere.height = sphere.radius * 2.0
 	body.mesh = sphere
 	body.material_override = body_material(visual_state, magnitude, dominant)

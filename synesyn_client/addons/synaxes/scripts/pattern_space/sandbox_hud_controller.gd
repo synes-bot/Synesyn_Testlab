@@ -7,6 +7,11 @@ const AxisProjectionScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/axis_projection.gd"
 )
 
+const INSPECTOR_WIDTH := 340.0
+const INSPECTOR_MARGIN := 16.0
+const INSET_W := 320.0
+const INSET_H := 210.0
+
 signal preset_requested(preset_id: String)
 signal projection_axes_requested(h_axis: String, v_axis: String)
 signal audit_toggled(pressed: bool)
@@ -34,7 +39,6 @@ var _bottom_strip: PanelContainer = null
 var _drawer_toggle: Button = null
 var _overton_label: Label = null
 var _status_label: Label = null
-var _telemetry_label: Label = null
 var _h_option: OptionButton = null
 var _v_option: OptionButton = null
 var _audit_btn: Button = null
@@ -71,6 +75,7 @@ func build_chrome() -> void:
 	_build_bottom_strip()
 	_build_drawer_toggle()
 	_build_inset_lens()
+	_layout_for_drawer(false)
 
 
 func apply_theme_to_control(root: Control) -> void:
@@ -80,11 +85,13 @@ func apply_theme_to_control(root: Control) -> void:
 
 
 func set_drawer_open(is_open: bool, animate: bool = true) -> void:
+	var changed: bool = drawer_open != is_open
 	drawer_open = is_open
-	drawer_toggled.emit(drawer_open)
 	if _drawer_toggle:
 		_drawer_toggle.text = "Hide Inspector" if drawer_open else "Inspector"
-	# Host owns the actual inspector panel visibility/layout.
+	_layout_for_drawer(drawer_open)
+	if changed:
+		drawer_toggled.emit(drawer_open)
 
 
 func toggle_drawer() -> void:
@@ -95,6 +102,7 @@ func set_inset_visible(is_on: bool) -> void:
 	inset_visible = is_on and not SynAxesThemeScript.is_headless_runtime()
 	if _inset_root:
 		_inset_root.visible = inset_visible
+	_layout_for_drawer(drawer_open)
 	inset_toggled.emit(inset_visible)
 
 
@@ -115,6 +123,7 @@ func set_projection_readout(h_axis: String, v_axis: String, preset: String, over
 		if vi >= 0:
 			_v_option.select(vi)
 	_syncing_axes = false
+	# Bottom pill: Overton only — never duplicate top-right telemetry.
 	if _overton_label:
 		_overton_label.text = overton_text
 	if _inset_synced:
@@ -129,8 +138,7 @@ func set_projection_readout(h_axis: String, v_axis: String, preset: String, over
 
 
 func set_telemetry(text: String) -> void:
-	if _telemetry_label:
-		_telemetry_label.text = text
+	## Top-right status pill only.
 	if _status_label:
 		_status_label.text = text
 
@@ -169,6 +177,45 @@ func get_state() -> Dictionary:
 	}
 
 
+func _layout_for_drawer(is_open: bool) -> void:
+	## Keep chrome clear of the floating inspector card (never overlap / clip).
+	var right_pad: float = INSPECTOR_MARGIN
+	var status_w: float = 340.0
+	if is_open:
+		right_pad = INSPECTOR_MARGIN + INSPECTOR_WIDTH + INSPECTOR_MARGIN
+	if _status_pill:
+		_status_pill.visible = true
+		_status_pill.offset_left = -right_pad - status_w
+		_status_pill.offset_right = -right_pad
+		_status_pill.offset_top = 16.0
+		_status_pill.offset_bottom = 64.0
+	if _drawer_toggle:
+		if is_open:
+			_drawer_toggle.offset_left = -right_pad - 120.0
+			_drawer_toggle.offset_right = -right_pad
+		else:
+			_drawer_toggle.offset_left = -132.0
+			_drawer_toggle.offset_right = -16.0
+		_drawer_toggle.offset_top = -18.0
+		_drawer_toggle.offset_bottom = 18.0
+	if _inset_root:
+		var inset_right: float = right_pad if is_open else INSPECTOR_MARGIN
+		_inset_root.offset_left = -inset_right - INSET_W
+		_inset_root.offset_right = -inset_right
+		_inset_root.offset_top = -INSPECTOR_MARGIN - INSET_H
+		_inset_root.offset_bottom = -INSPECTOR_MARGIN
+	if _bottom_strip:
+		# Keep Overton pill centred in the remaining canvas (left of inspector).
+		var half_w: float = 280.0
+		var shift: float = 0.0
+		if is_open:
+			shift = -(INSPECTOR_WIDTH + INSPECTOR_MARGIN) * 0.5
+		_bottom_strip.offset_left = -half_w + shift
+		_bottom_strip.offset_right = half_w + shift
+		_bottom_strip.offset_top = -64.0
+		_bottom_strip.offset_bottom = -16.0
+
+
 func _build_top_bar() -> void:
 	_top_pill = PanelContainer.new()
 	_top_pill.name = "TopPill"
@@ -178,9 +225,9 @@ func _build_top_bar() -> void:
 	_top_pill.anchor_top = 0.0
 	_top_pill.anchor_right = 0.0
 	_top_pill.anchor_bottom = 0.0
-	_top_pill.offset_left = 18.0
+	_top_pill.offset_left = 16.0
 	_top_pill.offset_top = 16.0
-	_top_pill.offset_right = 620.0
+	_top_pill.offset_right = 640.0
 	_top_pill.offset_bottom = 68.0
 	_chrome.add_child(_top_pill)
 	var row := HBoxContainer.new()
@@ -219,13 +266,11 @@ func _build_top_bar() -> void:
 	_status_pill.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(14))
 	_status_pill.anchor_left = 1.0
 	_status_pill.anchor_right = 1.0
-	_status_pill.offset_left = -360.0
-	_status_pill.offset_top = 16.0
-	_status_pill.offset_right = -18.0
-	_status_pill.offset_bottom = 68.0
+	_status_pill.anchor_top = 0.0
+	_status_pill.anchor_bottom = 0.0
 	_chrome.add_child(_status_pill)
 	_status_label = Label.new()
-	_status_label.text = "• SynAxes · Multiplane"
+	_status_label.text = "• SynAxes"
 	_status_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
 	_status_pill.add_child(_status_label)
 
@@ -281,22 +326,12 @@ func _build_bottom_strip() -> void:
 	_bottom_strip.anchor_top = 1.0
 	_bottom_strip.anchor_right = 0.5
 	_bottom_strip.anchor_bottom = 1.0
-	_bottom_strip.offset_left = -320.0
-	_bottom_strip.offset_top = -64.0
-	_bottom_strip.offset_right = 320.0
-	_bottom_strip.offset_bottom = -16.0
 	_chrome.add_child(_bottom_strip)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	_bottom_strip.add_child(row)
 	_overton_label = Label.new()
 	_overton_label.text = "Overton · (none) · depth 0"
+	_overton_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_overton_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
-	row.add_child(_overton_label)
-	_telemetry_label = Label.new()
-	_telemetry_label.text = "T×Y"
-	_telemetry_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_muted())
-	row.add_child(_telemetry_label)
+	_bottom_strip.add_child(_overton_label)
 
 
 func _build_drawer_toggle() -> void:
@@ -307,10 +342,6 @@ func _build_drawer_toggle() -> void:
 	_drawer_toggle.anchor_top = 0.5
 	_drawer_toggle.anchor_right = 1.0
 	_drawer_toggle.anchor_bottom = 0.5
-	_drawer_toggle.offset_left = -132.0
-	_drawer_toggle.offset_top = -18.0
-	_drawer_toggle.offset_right = -18.0
-	_drawer_toggle.offset_bottom = 18.0
 	_drawer_toggle.pressed.connect(toggle_drawer)
 	_chrome.add_child(_drawer_toggle)
 
@@ -324,10 +355,7 @@ func _build_inset_lens() -> void:
 	_inset_root.anchor_top = 1.0
 	_inset_root.anchor_right = 1.0
 	_inset_root.anchor_bottom = 1.0
-	_inset_root.offset_left = -340.0
-	_inset_root.offset_top = -260.0
-	_inset_root.offset_right = -18.0
-	_inset_root.offset_bottom = -78.0
+	_inset_root.custom_minimum_size = Vector2(INSET_W, INSET_H)
 	_chrome.add_child(_inset_root)
 	var col := VBoxContainer.new()
 	_inset_root.add_child(col)
@@ -337,9 +365,11 @@ func _build_inset_lens() -> void:
 	_inset_synced.text = "Lens · Signal × Scale (W × Z)  ·  SYNCED"
 	_inset_synced.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_inset_synced.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
+	_inset_synced.clip_text = true
 	header.add_child(_inset_synced)
 	var pop_btn := Button.new()
 	pop_btn.text = "Pop Out"
+	pop_btn.custom_minimum_size = Vector2(84, 0)
 	pop_btn.pressed.connect(toggle_popout_lens)
 	header.add_child(pop_btn)
 	var hide_btn := Button.new()
@@ -352,10 +382,11 @@ func _build_inset_lens() -> void:
 		return
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
-	holder.custom_minimum_size = Vector2(300, 160)
+	holder.custom_minimum_size = Vector2(INSET_W - 24.0, INSET_H - 56.0)
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(holder)
 	_inset_viewport = SubViewport.new()
-	_inset_viewport.size = Vector2i(300, 160)
+	_inset_viewport.size = Vector2i(int(INSET_W - 24.0), int(INSET_H - 56.0))
 	_inset_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_inset_viewport.transparent_bg = false
 	holder.add_child(_inset_viewport)
@@ -369,7 +400,6 @@ func _build_inset_lens() -> void:
 func _share_world_into(target_viewport: SubViewport) -> void:
 	if target_viewport == null or main_viewport == null:
 		return
-	# Share the same World3D so lenses stay synchronised with NavStance visuals.
 	target_viewport.world_3d = main_viewport.world_3d
 
 
@@ -430,13 +460,11 @@ func _on_h_selected(idx: int) -> void:
 	if _syncing_axes:
 		return
 	var h: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_T
-	var v: String = lens_v
-	projection_axes_requested.emit(h, v)
+	projection_axes_requested.emit(h, lens_v)
 
 
 func _on_v_selected(idx: int) -> void:
 	if _syncing_axes:
 		return
 	var v: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_Y
-	var h: String = lens_h
-	projection_axes_requested.emit(h, v)
+	projection_axes_requested.emit(lens_h, v)

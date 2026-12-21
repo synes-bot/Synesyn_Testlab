@@ -51,7 +51,6 @@ signal stance_changed(stance: Dictionary)
 signal reanchor_committed(provenance: Dictionary)
 signal projection_changed(h_axis: String, v_axis: String, preset: String)
 
-@onready var _sandbox_split: HSplitContainer = $SandboxSplit
 @onready var _inspector_pane: Control = $SandboxSplit/InspectorPane
 @onready var _viewport: SubViewport = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport
 @onready var _world_root: Node3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot
@@ -193,16 +192,21 @@ func _init_nordic_chrome() -> void:
 
 
 func _on_hud_drawer_toggled(is_open: bool) -> void:
-	_set_inspector_drawer(is_open)
+	_apply_inspector_visibility(is_open)
+
+
+func _apply_inspector_visibility(is_open: bool) -> void:
+	## Floating frosted card — never shrinks the full-bleed viewport.
+	if _inspector_pane == null:
+		return
+	_inspector_pane.visible = is_open
+	_inspector_pane.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(14))
 
 
 func _set_inspector_drawer(is_open: bool) -> void:
-	if _inspector_pane:
-		_inspector_pane.visible = is_open
-	if _sandbox_split:
-		_sandbox_split.split_offset = -340 if is_open else 0
-	if _hud and _hud.has_method("set_drawer_open") and bool(_hud.get("drawer_open")) != is_open:
-		_hud.drawer_open = is_open
+	_apply_inspector_visibility(is_open)
+	if _hud and _hud.has_method("set_drawer_open"):
+		_hud.set_drawer_open(is_open, false)
 
 
 func get_hud_state() -> Dictionary:
@@ -661,8 +665,14 @@ func _closure_map_world_pos(closure_id: String, index: int) -> Vector3:
 	var weight: Dictionary = get_weight(closure_id)
 	var values: Dictionary = AxisProjectionScript.values_from_stance_weight(_stance, weight, placement)
 	var spread: Vector3 = DualGridControllerScript.closure_map_spread(closure_id, index)
+	# Extra planar separation when Weight is on-axis so orbs clear chunk discs.
+	if _proj_h == AxisProjectionScript.AXIS_W or _proj_v == AxisProjectionScript.AXIS_W:
+		spread *= 1.55
 	var projected: Dictionary = AxisProjectionScript.project(values, _proj_h, _proj_v, spread)
-	return projected.get("position", Vector3.ZERO)
+	var pos: Vector3 = projected.get("position", Vector3.ZERO)
+	if _proj_h == AxisProjectionScript.AXIS_W or _proj_v == AxisProjectionScript.AXIS_W:
+		pos.y += 0.28
+	return pos
 
 
 func _pattern_xyz_world_pos(closure_id: String, index: int) -> Vector3:
@@ -908,8 +918,6 @@ func select_closure(closure_id: String) -> void:
 	_refresh_axis_labels()
 	if not _selected_closure_id.is_empty():
 		_set_inspector_drawer(true)
-		if _hud and _hud.has_method("set_drawer_open"):
-			_hud.set_drawer_open(true, false)
 
 
 func _on_grid_mode_pressed() -> void:
