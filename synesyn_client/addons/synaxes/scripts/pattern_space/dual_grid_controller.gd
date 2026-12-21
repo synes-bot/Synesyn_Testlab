@@ -33,6 +33,37 @@ static func closure_map_position(placement: Dictionary, z_scale: float) -> Vecto
 	return Vector3(t_val * 6.0, y_val * 4.0, z_val * 0.15)
 
 
+static func closure_map_spread(closure_id: String, index: int) -> Vector3:
+	## Deterministic separation so singulars never collapse onto one point when
+	## T/Y metadata is empty or nearly identical.
+	var digest: int = absi(int(closure_id.hash()))
+	var angle: float = float(index) * 2.399963 + float(digest % 360) * 0.0174533
+	var radial: float = 1.55 + float(digest % 50) * 0.045 + float(index % 5) * 0.62
+	var y_jitter: float = float((digest % 17) - 8) * 0.14 + float(index % 3) * 0.38
+	var z_jitter: float = float((digest % 13) - 6) * 0.12
+	return Vector3(cos(angle) * radial, y_jitter, sin(angle) * radial + z_jitter)
+
+
+static func quarantine_rim_position(slot: int, total: int = 1) -> Vector3:
+	## Place Audit Lens nebulae on a clear outer rim, away from admissible singulars.
+	var count: int = maxi(total, 1)
+	var angle: float = (TAU * float(slot) / float(count)) + 0.55
+	var radius: float = 7.8 + float(slot % 3) * 0.35
+	return Vector3(cos(angle) * radius, 2.1 + float(slot % 2) * 0.45, sin(angle) * radius)
+
+
+static func fallback_pattern_xyz(closure_id: String, index: int) -> Vector3:
+	## Distinct from Closure Map layout: wider ring, elevated Y, forward Z bias.
+	var digest: int = absi(int(closure_id.hash()))
+	var angle: float = float(index) * 2.399963 + float(digest % 100) * 0.062
+	var radius: float = 5.2 + float(index % 4) * 1.15 + float(digest % 20) * 0.05
+	return Vector3(
+		cos(angle) * radius,
+		1.6 + sin(angle * 1.37) * 2.4 + float(digest % 7) * 0.12,
+		sin(angle) * radius + 3.4
+	)
+
+
 static func pattern_space_position(xyz: Variant) -> Vector3:
 	if typeof(xyz) == TYPE_VECTOR3:
 		return xyz
@@ -62,6 +93,29 @@ static func morph_position(
 	return closure_map_pos
 
 
+static func displacement_vectors(nodes: Array, min_distance: float = 0.45) -> Array:
+	## Per-node Closure Map → Pattern Space XYZ displacement (primary dual_tension signal).
+	var out: Array = []
+	for node_any in nodes:
+		if typeof(node_any) != TYPE_DICTIONARY:
+			continue
+		var node: Dictionary = node_any
+		var cm: Vector3 = node.get("closure_map_pos", Vector3.ZERO)
+		var xyz: Vector3 = node.get("pattern_xyz_pos", Vector3.ZERO)
+		if cm.distance_to(xyz) < min_distance:
+			continue
+		out.append({
+			"kind": "cm_to_xyz",
+			"from_id": str(node.get("closure_id", "")),
+			"to_id": str(node.get("closure_id", "")),
+			"from_pos": cm,
+			"to_pos": xyz,
+			"ghost_from": cm,
+			"ghost_to": xyz,
+		})
+	return out
+
+
 static func compute_tension_vectors(
 	nodes: Array,
 	embedding_similarity: Dictionary = {},
@@ -70,7 +124,7 @@ static func compute_tension_vectors(
 	stance_distant: float = 3.5,
 	high_weight: float = 0.8
 ) -> Array:
-	## Ghosted displacement / tension diagnostics (read-only UI state).
+	## Pairwise semantic↔stance disagreement diagnostics (read-only UI state).
 	## nodes: [{closure_id, closure_map_pos:Vector3, pattern_xyz_pos:Vector3,
 	##          weight_magnitude:float, quadrant:String}]
 	var tensions: Array = []

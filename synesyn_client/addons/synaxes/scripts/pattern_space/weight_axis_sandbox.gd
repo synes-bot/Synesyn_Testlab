@@ -32,6 +32,9 @@ const DualGridControllerScript = preload(
 const SandboxVisualsScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/sandbox_visuals.gd"
 )
+const AxisProjectionScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/axis_projection.gd"
+)
 
 signal weight_updated(closure_id: String, weight: Dictionary)
 signal override_committed(closure_id: String, ascription: Dictionary)
@@ -39,6 +42,7 @@ signal override_rejected(closure_id: String, reason: String)
 signal focal_plane_changed(plane_idx: int, z_scale: float)
 signal stance_changed(stance: Dictionary)
 signal reanchor_committed(provenance: Dictionary)
+signal projection_changed(h_axis: String, v_axis: String, preset: String)
 
 @onready var _viewport: SubViewport = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport
 @onready var _world_root: Node3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot
@@ -46,6 +50,10 @@ signal reanchor_committed(provenance: Dictionary)
 @onready var _camera: Camera3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/Camera3D
 @onready var _floor_plane: MeshInstance3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/FloorPlane
 @onready var _overton_hud_label: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/OvertonHudLabel
+@onready var _pole_left: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/PoleLeft
+@onready var _pole_right: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/PoleRight
+@onready var _pole_top: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/PoleTop
+@onready var _pole_bottom: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/PoleBottom
 @onready var _audit_toggle: CheckButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/AuditLensToggle
 @onready var _status_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/StatusLabel
 @onready var _overton_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OvertonLabel
@@ -56,6 +64,12 @@ signal reanchor_committed(provenance: Dictionary)
 @onready var _y_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/YAxisSlider
 @onready var _z_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ZScaleLabel
 @onready var _z_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ZScaleSlider
+@onready var _proj_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionLabel
+@onready var _preset_multiplane: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets/PresetMultiplane
+@onready var _preset_signal: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets/PresetSignalScale
+@onready var _preset_trajectory: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets/PresetTrajectory
+@onready var _h_axis_option: OptionButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionAxes/HAxisOption
+@onready var _v_axis_option: OptionButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionAxes/VAxisOption
 @onready var _grid_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/GridModeLabel
 @onready var _grid_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/GridModeButton
 @onready var _oscillate_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProxistanceRow/OscillateButton
@@ -95,6 +109,13 @@ var _overton: Dictionary = {}
 var _lineage_by_id: Dictionary = {}
 var _oscillating: bool = false
 var _morph_t: float = 0.0
+var _proj_h: String = AxisProjectionScript.AXIS_T
+var _proj_v: String = AxisProjectionScript.AXIS_Y
+var _proj_preset: String = AxisProjectionScript.PRESET_MULTIPLANE
+var _proj_blend: float = 1.0
+var _proj_from_by_id: Dictionary = {}
+var _proj_to_by_id: Dictionary = {}
+var _syncing_proj_ui: bool = false
 
 
 func _ready() -> void:
@@ -125,6 +146,7 @@ func _ready() -> void:
 		_oscillate_button.pressed.connect(_on_oscillate_pressed)
 	if _lineage_button:
 		_lineage_button.pressed.connect(_on_lineage_pressed)
+	_setup_projection_ui()
 	SandboxVisualsScript.ensure_reference_axes(_world_root)
 	_update_inspector(null)
 	_refresh_axis_labels()
@@ -142,6 +164,12 @@ func _process(delta: float) -> void:
 		_morph_t = clampf(_morph_t + delta * 0.35, 0.0, 1.0)
 	else:
 		_morph_t = 0.0
+	if _proj_blend < 1.0:
+		_proj_blend = clampf(_proj_blend + delta / 0.35, 0.0, 1.0)
+		var eased: float = 1.0 - pow(1.0 - _proj_blend, 3.0)
+		_apply_projected_positions(eased)
+		if _proj_blend >= 1.0:
+			_rebuild_visuals()
 	_apply_camera()
 
 
@@ -227,11 +255,7 @@ func apply_signal_fixtures(signals_list: Array, ascriptions_map: Dictionary = {}
 		_meta_by_id[cid] = _meta_from_signals(signals)
 		if not _xyz_by_id.has(cid):
 			var idx: int = _xyz_by_id.size()
-			_xyz_by_id[cid] = Vector3(
-				cos(float(idx) * 0.9) * 3.0,
-				sin(float(idx) * 0.7) * 2.0,
-				sin(float(idx) * 0.5) * 2.5
-			)
+			_xyz_by_id[cid] = DualGridControllerScript.fallback_pattern_xyz(cid, idx)
 	if str(_stance.get("overton_anchor_id", "")).is_empty() and not _weights_by_id.is_empty():
 		var first_id: String = String(_weights_by_id.keys()[0])
 		_stance = NavStanceScript.with_updates(_stance, {"overton_anchor_id": first_id})
@@ -350,6 +374,22 @@ func _refresh_axis_labels() -> void:
 		_y_label.text = "Y %.2f (%s) · Distal / Deep" % [y_off, NavStanceScript.y_pole_label(y_off)]
 	if _grid_label:
 		_grid_label.text = "Grid: %s" % str(_stance.get("grid_mode", NavStanceScript.GRID_CLOSURE_MAP))
+	var poles: Dictionary = AxisProjectionScript.pole_labels(_proj_h, _proj_v)
+	var preset_label: String = _proj_preset
+	if preset_label.is_empty():
+		preset_label = "%s×%s" % [_proj_h, _proj_v]
+	elif AxisProjectionScript.PRESETS.has(preset_label):
+		preset_label = str(AxisProjectionScript.PRESETS[preset_label].get("label", preset_label))
+	if _proj_label:
+		_proj_label.text = "Projection: %s" % preset_label
+	if _pole_left:
+		_pole_left.text = str(poles.get("h_left", ""))
+	if _pole_right:
+		_pole_right.text = str(poles.get("h_right", ""))
+	if _pole_top:
+		_pole_top.text = str(poles.get("v_top", ""))
+	if _pole_bottom:
+		_pole_bottom.text = str(poles.get("v_bottom", ""))
 	var anchor_id: String = str(_overton.get("anchor_id", "")).strip_edges()
 	if anchor_id.is_empty():
 		anchor_id = "(none)"
@@ -361,7 +401,7 @@ func _refresh_axis_labels() -> void:
 	if _overton_label:
 		_overton_label.text = overton_text
 	if _overton_hud_label:
-		_overton_hud_label.text = "Overton  ·  %s  ·  depth %d" % [anchor_id, depth_i]
+		_overton_hud_label.text = "Overton  ·  %s  ·  depth %d  ·  %s×%s" % [anchor_id, depth_i, _proj_h, _proj_v]
 
 
 func _on_z_slider_changed(value: float) -> void:
@@ -444,9 +484,11 @@ func _rebuild_visuals() -> void:
 		var key: String = str(entity.get("closure_id", "chunk_%d" % index))
 		_visual_nodes[key] = node
 		index += 1
-	# Audit Lens: render quarantined ADR 0016 closures as vermilion/charcoal nebulae.
+	# Audit Lens: render quarantined ADR 0016 closures on a clear outer rim.
 	if _show_gated:
 		var quarantined: Array = _focus_frame.get("quarantined", []) if typeof(_focus_frame.get("quarantined", [])) == TYPE_ARRAY else []
+		var q_slot: int = 0
+		var q_total: int = quarantined.size()
 		for q_any in quarantined:
 			if typeof(q_any) != TYPE_DICTIONARY:
 				continue
@@ -454,9 +496,10 @@ func _rebuild_visuals() -> void:
 			var q_cid: String = str(q_weight.get("closure_id", "")).strip_edges()
 			if q_cid.is_empty() or _visual_nodes.has(q_cid):
 				continue
-			var nebula: Node3D = _make_quarantine_node(q_cid, q_weight, index)
+			var nebula: Node3D = _make_quarantine_node(q_cid, q_weight, q_slot, q_total)
 			_node_container.add_child(nebula)
 			_visual_nodes["excluded_%s" % q_cid] = nebula
+			q_slot += 1
 			index += 1
 	# Cross-plane salience bleed for Maximum-weight closures not in focus frame.
 	if _rig != null:
@@ -475,9 +518,38 @@ func _rebuild_visuals() -> void:
 				_node_container.add_child(beacon)
 				_visual_nodes["bleed_%s" % cid] = beacon
 				index += 1
+	_draw_weight_delta_ghosts()
 	_draw_dual_tension_ghosts()
 	_update_status()
 	_apply_camera()
+
+
+func _draw_weight_delta_ghosts() -> void:
+	## Signal × Scale: horizontal provisional→effective Weight delta bars.
+	if _proj_h != AxisProjectionScript.AXIS_W:
+		return
+	var idx: int = 0
+	for cid_any in _weights_by_id.keys():
+		var cid: String = String(cid_any)
+		var weight: Dictionary = _weights_by_id[cid]
+		if WindowOfOvertonScript.is_forbidden_nebula(weight):
+			idx += 1
+			continue
+		var placement: Dictionary = _placement_for(cid)
+		var values: Dictionary = AxisProjectionScript.values_from_stance_weight(_stance, weight, placement)
+		var spread: Vector3 = DualGridControllerScript.closure_map_spread(cid, idx)
+		var projected: Dictionary = AxisProjectionScript.project(values, _proj_h, _proj_v, spread)
+		if not bool(projected.get("show_weight_delta", false)):
+			idx += 1
+			continue
+		var from_pos: Vector3 = projected.get("provisional_position", Vector3.ZERO)
+		var to_pos: Vector3 = projected.get("position", Vector3.ZERO)
+		var parts: Array = SandboxVisualsScript.make_weight_delta_bar(from_pos, to_pos)
+		for part_any in parts:
+			var part: MeshInstance3D = part_any
+			_node_container.add_child(part)
+			_tension_nodes.append(part)
+		idx += 1
 
 
 func _placement_for(closure_id: String) -> Dictionary:
@@ -501,14 +573,24 @@ func _placement_for(closure_id: String) -> Dictionary:
 	}
 
 
-func _resolved_node_position(closure_id: String, fallback_index: int) -> Vector3:
+func _closure_map_world_pos(closure_id: String, index: int) -> Vector3:
 	var placement: Dictionary = _placement_for(closure_id)
-	var cm: Vector3 = DualGridControllerScript.closure_map_position(placement, float(_stance.get("z_scale", 0.55)))
-	var xyz: Vector3 = _xyz_by_id.get(closure_id, Vector3(
-		cos(float(fallback_index) * 0.85) * 2.5,
-		0.0,
-		sin(float(fallback_index) * 0.85) * 2.5
-	))
+	var weight: Dictionary = get_weight(closure_id)
+	var values: Dictionary = AxisProjectionScript.values_from_stance_weight(_stance, weight, placement)
+	var spread: Vector3 = DualGridControllerScript.closure_map_spread(closure_id, index)
+	var projected: Dictionary = AxisProjectionScript.project(values, _proj_h, _proj_v, spread)
+	return projected.get("position", Vector3.ZERO)
+
+
+func _pattern_xyz_world_pos(closure_id: String, index: int) -> Vector3:
+	if _xyz_by_id.has(closure_id):
+		return _xyz_by_id[closure_id]
+	return DualGridControllerScript.fallback_pattern_xyz(closure_id, index)
+
+
+func _resolved_node_position(closure_id: String, fallback_index: int) -> Vector3:
+	var cm: Vector3 = _closure_map_world_pos(closure_id, fallback_index)
+	var xyz: Vector3 = _pattern_xyz_world_pos(closure_id, fallback_index)
 	return DualGridControllerScript.morph_position(
 		cm,
 		xyz,
@@ -517,35 +599,176 @@ func _resolved_node_position(closure_id: String, fallback_index: int) -> Vector3
 	)
 
 
+func get_projection() -> Dictionary:
+	return {
+		"h_axis": _proj_h,
+		"v_axis": _proj_v,
+		"preset": _proj_preset,
+		"poles": AxisProjectionScript.pole_labels(_proj_h, _proj_v),
+	}
+
+
+func set_projection(h_axis: String, v_axis: String, instant: bool = false) -> void:
+	var pair: Dictionary = AxisProjectionScript.normalize_pair(h_axis, v_axis)
+	_capture_projection_from()
+	_proj_h = str(pair.get("h_axis", AxisProjectionScript.AXIS_T))
+	_proj_v = str(pair.get("v_axis", AxisProjectionScript.AXIS_Y))
+	_proj_preset = ""
+	_sync_projection_option_ui()
+	_capture_projection_to()
+	if instant:
+		_proj_blend = 1.0
+		_rebuild_visuals()
+	else:
+		_proj_blend = 0.0
+		_apply_projected_positions(0.0)
+	_refresh_axis_labels()
+	projection_changed.emit(_proj_h, _proj_v, _proj_preset)
+
+
+func apply_projection_preset(preset_id: String, instant: bool = false) -> void:
+	var pair: Dictionary = AxisProjectionScript.preset_pair(preset_id)
+	_capture_projection_from()
+	_proj_h = str(pair.get("h_axis", AxisProjectionScript.AXIS_T))
+	_proj_v = str(pair.get("v_axis", AxisProjectionScript.AXIS_Y))
+	_proj_preset = str(pair.get("preset", AxisProjectionScript.PRESET_MULTIPLANE))
+	_sync_projection_option_ui()
+	_capture_projection_to()
+	if instant:
+		_proj_blend = 1.0
+		_rebuild_visuals()
+	else:
+		_proj_blend = 0.0
+		_apply_projected_positions(0.0)
+	_refresh_axis_labels()
+	projection_changed.emit(_proj_h, _proj_v, _proj_preset)
+
+
+func _setup_projection_ui() -> void:
+	if _h_axis_option:
+		_h_axis_option.clear()
+		for axis_id in AxisProjectionScript.AXES:
+			_h_axis_option.add_item(axis_id)
+		_h_axis_option.item_selected.connect(_on_h_axis_selected)
+	if _v_axis_option:
+		_v_axis_option.clear()
+		for axis_id in AxisProjectionScript.AXES:
+			_v_axis_option.add_item(axis_id)
+		_v_axis_option.item_selected.connect(_on_v_axis_selected)
+	if _preset_multiplane:
+		_preset_multiplane.pressed.connect(func() -> void: apply_projection_preset(AxisProjectionScript.PRESET_MULTIPLANE))
+	if _preset_signal:
+		_preset_signal.pressed.connect(func() -> void: apply_projection_preset(AxisProjectionScript.PRESET_SIGNAL_SCALE))
+	if _preset_trajectory:
+		_preset_trajectory.pressed.connect(func() -> void: apply_projection_preset(AxisProjectionScript.PRESET_TRAJECTORY))
+	_sync_projection_option_ui()
+
+
+func _sync_projection_option_ui() -> void:
+	_syncing_proj_ui = true
+	if _h_axis_option:
+		_h_axis_option.select(AxisProjectionScript.AXES.find(_proj_h))
+	if _v_axis_option:
+		_v_axis_option.select(AxisProjectionScript.AXES.find(_proj_v))
+	_syncing_proj_ui = false
+
+
+func _on_h_axis_selected(idx: int) -> void:
+	if _syncing_proj_ui:
+		return
+	var h: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_T
+	# Picking the axis already on V swaps slots so H != V always holds.
+	if h == _proj_v:
+		set_projection(h, _proj_h)
+	else:
+		set_projection(h, _proj_v)
+
+
+func _on_v_axis_selected(idx: int) -> void:
+	if _syncing_proj_ui:
+		return
+	var v: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_Y
+	# Picking the axis already on H swaps slots so H != V always holds.
+	if v == _proj_h:
+		set_projection(_proj_v, v)
+	else:
+		set_projection(_proj_h, v)
+
+
+func _capture_projection_from() -> void:
+	_proj_from_by_id.clear()
+	for key_any in _visual_nodes.keys():
+		var node: Node3D = _visual_nodes[key_any]
+		if node != null and is_instance_valid(node):
+			_proj_from_by_id[String(key_any)] = node.position
+
+
+func _capture_projection_to() -> void:
+	_proj_to_by_id.clear()
+	var idx: int = 0
+	for cid_any in _weights_by_id.keys():
+		var cid: String = String(cid_any)
+		_proj_to_by_id[cid] = _resolved_node_position(cid, idx)
+		idx += 1
+
+
+func _apply_projected_positions(blend: float) -> void:
+	for key_any in _visual_nodes.keys():
+		var key: String = String(key_any)
+		if key.begins_with("excluded_") or key.begins_with("bleed_") or key.begins_with("Chunk_"):
+			continue
+		var node: Node3D = _visual_nodes[key_any]
+		if node == null or not is_instance_valid(node):
+			continue
+		var from_pos: Vector3 = _proj_from_by_id.get(key, node.position)
+		var to_pos: Vector3 = _proj_to_by_id.get(key, node.position)
+		node.position = from_pos.lerp(to_pos, blend)
+
+
 func _draw_dual_tension_ghosts() -> void:
 	if str(_stance.get("grid_mode", "")) != NavStanceScript.GRID_DUAL_TENSION:
 		return
 	var nodes: Array = []
+	var idx: int = 0
 	for cid_any in _weights_by_id.keys():
 		var cid: String = String(cid_any)
 		var weight: Dictionary = _weights_by_id[cid]
+		if WindowOfOvertonScript.is_forbidden_nebula(weight) and not _show_gated:
+			idx += 1
+			continue
 		var effective: Dictionary = weight.get("effective", {}) if typeof(weight.get("effective", {})) == TYPE_DICTIONARY else {}
 		var placement: Dictionary = _placement_for(cid)
 		nodes.append({
 			"closure_id": cid,
-			"closure_map_pos": DualGridControllerScript.closure_map_position(placement, float(_stance.get("z_scale", 0.55))),
-			"pattern_xyz_pos": _xyz_by_id.get(cid, Vector3.ZERO),
+			"closure_map_pos": _closure_map_world_pos(cid, idx),
+			"pattern_xyz_pos": _pattern_xyz_world_pos(cid, idx),
 			"weight_magnitude": float(effective.get("magnitude", 0.0)),
 			"quadrant": str(placement.get("quadrant", "")),
 		})
-	var tensions: Array = DualGridControllerScript.compute_tension_vectors(nodes)
-	for tension_any in tensions:
+		idx += 1
+	# Primary: every singular's CM → XYZ displacement bar.
+	var displacements: Array = DualGridControllerScript.displacement_vectors(nodes)
+	for tension_any in displacements:
 		if typeof(tension_any) != TYPE_DICTIONARY:
 			continue
-		var tension: Dictionary = tension_any
-		var parts: Array = SandboxVisualsScript.make_tension_bar(
-			tension.get("from_pos", Vector3.ZERO),
-			tension.get("ghost_to", tension.get("to_pos", Vector3.ZERO))
-		)
-		for part_any in parts:
-			var part: MeshInstance3D = part_any
-			_node_container.add_child(part)
-			_tension_nodes.append(part)
+		_spawn_tension_parts(tension_any)
+	# Secondary pairwise diagnostics when present.
+	var tensions: Array = DualGridControllerScript.compute_tension_vectors(nodes)
+	for pair_any in tensions:
+		if typeof(pair_any) != TYPE_DICTIONARY:
+			continue
+		_spawn_tension_parts(pair_any)
+
+
+func _spawn_tension_parts(tension: Dictionary) -> void:
+	var parts: Array = SandboxVisualsScript.make_tension_bar(
+		tension.get("from_pos", Vector3.ZERO),
+		tension.get("ghost_to", tension.get("to_pos", Vector3.ZERO))
+	)
+	for part_any in parts:
+		var part: MeshInstance3D = part_any
+		_node_container.add_child(part)
+		_tension_nodes.append(part)
 
 
 func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
@@ -562,14 +785,15 @@ func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> N
 		closure_id,
 		weight,
 		_resolved_node_position(closure_id, index),
-		bool(placement.get("dimmed", false))
+		bool(placement.get("dimmed", false)),
+		index
 	)
 
 
-func _make_quarantine_node(closure_id: String, _weight: Dictionary, index: int) -> Node3D:
+func _make_quarantine_node(closure_id: String, _weight: Dictionary, slot: int, total: int = 1) -> Node3D:
 	return SandboxVisualsScript.make_quarantine_node(
 		closure_id,
-		_resolved_node_position(closure_id, index)
+		DualGridControllerScript.quarantine_rim_position(slot, total)
 	)
 
 

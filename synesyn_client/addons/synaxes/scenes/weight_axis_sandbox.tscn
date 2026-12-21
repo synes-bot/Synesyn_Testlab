@@ -219,14 +219,81 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -220.0
+offset_left = -280.0
 offset_top = 28.0
-offset_right = 220.0
+offset_right = 280.0
 offset_bottom = 52.0
 grow_horizontal = 2
 theme_override_colors/font_color = Color(0.18, 0.2, 0.28, 0.85)
 theme_override_font_sizes/font_size = 14
-text = "Overton  ·  (none)  ·  depth 0"
+text = "Overton  ·  (none)  ·  depth 0  ·  T×Y"
+horizontal_alignment = 1
+
+[node name="PoleLeft" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 4
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = 18.0
+offset_top = -12.0
+offset_right = 120.0
+offset_bottom = 12.0
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
+theme_override_font_sizes/font_size = 13
+text = "Past"
+vertical_alignment = 1
+
+[node name="PoleRight" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -120.0
+offset_top = -12.0
+offset_right = -18.0
+offset_bottom = 12.0
+grow_horizontal = 0
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
+theme_override_font_sizes/font_size = 13
+text = "Future"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="PoleTop" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -80.0
+offset_top = 56.0
+offset_right = 80.0
+offset_bottom = 78.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
+theme_override_font_sizes/font_size = 13
+text = "Distal"
+horizontal_alignment = 1
+
+[node name="PoleBottom" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -80.0
+offset_top = -36.0
+offset_right = 80.0
+offset_bottom = -14.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
+theme_override_font_sizes/font_size = 13
+text = "Deep"
 horizontal_alignment = 1
 
 [node name="InspectorPane" type="PanelContainer" parent="SandboxSplit"]
@@ -305,6 +372,47 @@ layout_mode = 2
 max_value = 1.0
 step = 0.01
 value = 0.55
+
+[node name="ProjectionLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Projection: Multiplane (T×Y)"
+
+[node name="ProjectionPresets" type="VBoxContainer" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="PresetMultiplane" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets"]
+layout_mode = 2
+text = "Multiplane (T×Y)"
+
+[node name="PresetSignalScale" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets"]
+layout_mode = 2
+text = "Signal × Scale (W×Z)"
+
+[node name="PresetTrajectory" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionPresets"]
+layout_mode = 2
+text = "Trajectory (T×W)"
+
+[node name="ProjectionAxes" type="HBoxContainer" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HAxisCaption" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionAxes"]
+layout_mode = 2
+text = "H"
+
+[node name="HAxisOption" type="OptionButton" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionAxes"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="VAxisCaption" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionAxes"]
+layout_mode = 2
+text = "V"
+
+[node name="VAxisOption" type="OptionButton" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ProjectionAxes"]
+layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="GridModeLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
 layout_mode = 2
