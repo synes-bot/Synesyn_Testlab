@@ -1,6 +1,6 @@
 extends Control
-## Clean 3D Pattern Space sandbox: Weight axis (Phase 1) + multiplane Z dolly
-## / CDCP four-entity chunking (Phase 2). Free of legacy 2D panel clutter.
+## Four-axis Closure Map sandbox: Weight + Z (Phases 1–2) + Overton/T +
+## Y/Proxistance/dual-grid (Phases 3–4). Free of legacy 2D panel clutter.
 
 const WeightVectorEngineScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/weight_vector_engine.gd"
@@ -11,11 +11,31 @@ const MultiplaneCameraRigScript = preload(
 const ChunkAggregatorScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/chunk_aggregator.gd"
 )
+const NavStanceScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/nav_stance.gd"
+)
+const WindowOfOvertonScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/window_of_overton.gd"
+)
+const TAxisTimelineScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/t_axis_timeline.gd"
+)
+const YAxisStratifierScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/y_axis_stratifier.gd"
+)
+const ProxistanceOperatorScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/proxistance_operator.gd"
+)
+const DualGridControllerScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/dual_grid_controller.gd"
+)
 
 signal weight_updated(closure_id: String, weight: Dictionary)
 signal override_committed(closure_id: String, ascription: Dictionary)
 signal override_rejected(closure_id: String, reason: String)
 signal focal_plane_changed(plane_idx: int, z_scale: float)
+signal stance_changed(stance: Dictionary)
+signal reanchor_committed(provenance: Dictionary)
 
 @onready var _viewport: SubViewport = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport
 @onready var _world_root: Node3D = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport/WorldRoot
@@ -24,8 +44,18 @@ signal focal_plane_changed(plane_idx: int, z_scale: float)
 @onready var _floor_plane: MeshInstance3D = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport/WorldRoot/FloorPlane
 @onready var _audit_toggle: CheckButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/AuditLensToggle
 @onready var _status_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/StatusLabel
+@onready var _overton_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/OvertonLabel
+@onready var _reanchor_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ReanchorButton
+@onready var _t_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/TAxisLabel
+@onready var _t_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/TAxisSlider
+@onready var _y_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/YAxisLabel
+@onready var _y_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/YAxisSlider
 @onready var _z_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ZScaleLabel
 @onready var _z_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ZScaleSlider
+@onready var _grid_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/GridModeLabel
+@onready var _grid_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/GridModeButton
+@onready var _oscillate_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ProxistanceRow/OscillateButton
+@onready var _lineage_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ProxistanceRow/LineageButton
 @onready var _selection_title: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/SelectionTitle
 @onready var _component_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ComponentBreakdown
 @onready var _rules_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/RuleReasons
@@ -41,7 +71,10 @@ var actor_label: String = "Local User"
 var _weights_by_id: Dictionary = {}
 var _signals_by_id: Dictionary = {}
 var _ascriptions_by_id: Dictionary = {}
+var _meta_by_id: Dictionary = {}
+var _xyz_by_id: Dictionary = {}
 var _visual_nodes: Dictionary = {}
+var _tension_nodes: Array = []
 var _selected_closure_id: String = ""
 var _show_gated: bool = false
 var _orbit_yaw: float = 0.35
@@ -53,9 +86,16 @@ var _prefix_col: Array = []
 var _occupancy_cells: Array = []
 var _focus_frame: Dictionary = {}
 var _seed_spec: Dictionary = {"lexicon": "ifa_odu", "family": "primary", "depth": 3}
+var _stance: Dictionary = {}
+var _overton: Dictionary = {}
+var _lineage_by_id: Dictionary = {}
+var _oscillating: bool = false
+var _morph_t: float = 0.0
 
 
 func _ready() -> void:
+	_stance = NavStanceScript.default_stance()
+	_overton = WindowOfOvertonScript.empty_hud()
 	_rig = MultiplaneCameraRigScript.new()
 	_rig.configure(5, 0.08)
 	_rig.focal_plane_changed.connect(_on_focal_plane_changed)
@@ -69,8 +109,20 @@ func _ready() -> void:
 	if _z_slider:
 		_z_slider.value = _rig.z_scale
 		_z_slider.value_changed.connect(_on_z_slider_changed)
+	if _t_slider:
+		_t_slider.value_changed.connect(_on_t_slider_changed)
+	if _y_slider:
+		_y_slider.value_changed.connect(_on_y_slider_changed)
+	if _reanchor_button:
+		_reanchor_button.pressed.connect(_on_reanchor_pressed)
+	if _grid_button:
+		_grid_button.pressed.connect(_on_grid_mode_pressed)
+	if _oscillate_button:
+		_oscillate_button.pressed.connect(_on_oscillate_pressed)
+	if _lineage_button:
+		_lineage_button.pressed.connect(_on_lineage_pressed)
 	_update_inspector(null)
-	_refresh_z_label()
+	_refresh_axis_labels()
 	_apply_camera()
 	set_process(true)
 	set_process_input(true)
@@ -81,6 +133,10 @@ func _process(delta: float) -> void:
 		return
 	_rig.tick(delta)
 	_orbit_radius = lerpf(18.0, 6.0, 1.0 - float(_rig.z_scale))
+	if str(_stance.get("grid_mode", "")) == NavStanceScript.GRID_DUAL_TENSION:
+		_morph_t = clampf(_morph_t + delta * 0.35, 0.0, 1.0)
+	else:
+		_morph_t = 0.0
 	_apply_camera()
 
 
@@ -150,6 +206,7 @@ func apply_signal_fixtures(signals_list: Array, ascriptions_map: Dictionary = {}
 	_signals_by_id.clear()
 	_ascriptions_by_id.clear()
 	_weights_by_id.clear()
+	_meta_by_id.clear()
 	for signals_any in signals_list:
 		if typeof(signals_any) != TYPE_DICTIONARY:
 			continue
@@ -162,10 +219,58 @@ func apply_signal_fixtures(signals_list: Array, ascriptions_map: Dictionary = {}
 		_ascriptions_by_id[cid] = ascriptions
 		var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(ascriptions)
 		_weights_by_id[cid] = WeightVectorEngineScript.compute_from_signals(signals, {}, active)
+		_meta_by_id[cid] = _meta_from_signals(signals)
+		if not _xyz_by_id.has(cid):
+			var idx: int = _xyz_by_id.size()
+			_xyz_by_id[cid] = Vector3(
+				cos(float(idx) * 0.9) * 3.0,
+				sin(float(idx) * 0.7) * 2.0,
+				sin(float(idx) * 0.5) * 2.5
+			)
+	if str(_stance.get("overton_anchor_id", "")).is_empty() and not _weights_by_id.is_empty():
+		var first_id: String = String(_weights_by_id.keys()[0])
+		_stance = NavStanceScript.with_updates(_stance, {"overton_anchor_id": first_id})
+		_overton["anchor_id"] = first_id
 	await _refresh_occupancy_window()
 	_rebuild_visuals()
 	_update_status()
+	_refresh_axis_labels()
 	return {"ok": true, "count": _weights_by_id.size(), "weights": _weights_by_id.duplicate(true)}
+
+
+func get_stance() -> Dictionary:
+	return NavStanceScript.clamp_stance(_stance)
+
+
+func get_overton() -> Dictionary:
+	return _overton.duplicate(true)
+
+
+func set_closure_meta(closure_id: String, meta: Dictionary) -> void:
+	_meta_by_id[String(closure_id).strip_edges()] = meta.duplicate(true)
+
+
+func set_pattern_xyz(closure_id: String, xyz: Vector3) -> void:
+	_xyz_by_id[String(closure_id).strip_edges()] = xyz
+
+
+func _meta_from_signals(signals: Dictionary) -> Dictionary:
+	var cid: String = String(signals.get("closure_id", "")).strip_edges()
+	var orientation: Dictionary = {}
+	if typeof(signals.get("orientation", null)) == TYPE_DICTIONARY:
+		orientation = signals["orientation"]
+	elif signals.has("quadrant"):
+		orientation = {"quadrant": signals.get("quadrant", "")}
+	return {
+		"closure_id": cid,
+		"orientation": orientation,
+		"time_window": signals.get("time_window", {}) if typeof(signals.get("time_window", {})) == TYPE_DICTIONARY else {},
+		"created_at": str(signals.get("created_at", "")),
+		"seq": int(signals.get("seq", 0)),
+		"content_hash": str(signals.get("content_hash", signals.get("hash", ""))),
+		"row_addr": signals.get("row_addr", []) if typeof(signals.get("row_addr", [])) == TYPE_ARRAY else [],
+		"col_addr": signals.get("col_addr", []) if typeof(signals.get("col_addr", [])) == TYPE_ARRAY else [],
+	}
 
 
 func get_weight(closure_id: String) -> Dictionary:
@@ -180,44 +285,90 @@ func set_z_scale(value: float) -> void:
 	if _rig == null:
 		return
 	_rig.set_z_scale(value)
+	_stance = NavStanceScript.with_updates(_stance, {"z_scale": _rig.z_scale})
 	if _z_slider:
 		_z_slider.set_value_no_signal(_rig.z_scale)
-	_refresh_z_label()
+	_refresh_axis_labels()
 	await _refresh_occupancy_window()
 	_rebuild_visuals()
+	stance_changed.emit(get_stance())
+
+
+func set_t_offset(value: float) -> void:
+	## Passive T scrub — reveals Past/Future only; does not re-anchor.
+	_stance = NavStanceScript.with_updates(_stance, {
+		"t_offset": clampf(value, -1.0, 1.0),
+	})
+	if _t_slider:
+		_t_slider.set_value_no_signal(float(_stance.get("t_offset", 0.0)))
+	_refresh_axis_labels()
+	_rebuild_visuals()
+	stance_changed.emit(get_stance())
+
+
+func set_y_stratum(value: float) -> void:
+	_stance = NavStanceScript.with_updates(_stance, {"y_stratum": value})
+	if _y_slider:
+		_y_slider.set_value_no_signal(float(_stance.get("y_stratum", 0.0)))
+	_refresh_axis_labels()
+	_rebuild_visuals()
+	stance_changed.emit(get_stance())
 
 
 func _update_status() -> void:
 	if _status_label == null:
 		return
 	var entities: Array = _focus_frame.get("entities", []) if typeof(_focus_frame.get("entities", [])) == TYPE_ARRAY else []
-	_status_label.text = "Closures: %d  |  Focus entities: %d  |  Plane %d  |  Audit: %s" % [
+	_status_label.text = "Closures: %d  |  Focus: %d  |  Plane %d  |  Grid: %s  |  Audit: %s" % [
 		_weights_by_id.size(),
 		entities.size(),
 		int(_rig.snap_plane_index) if _rig else 0,
+		str(_stance.get("grid_mode", NavStanceScript.GRID_CLOSURE_MAP)),
 		"ON" if _show_gated else "OFF",
 	]
 
 
-func _refresh_z_label() -> void:
-	if _z_label == null or _rig == null:
-		return
-	var discrete: Dictionary = _rig.continuous_to_discrete()
-	_z_label.text = "Z %.2f (%s) · plane %d · τ=%.2f" % [
-		float(_rig.z_scale),
-		str(discrete.get("pole", "")),
-		int(_rig.snap_plane_index),
-		float(discrete.get("blend_tau", 0.0)),
-	]
+func _refresh_axis_labels() -> void:
+	if _rig != null and _z_label != null:
+		var discrete: Dictionary = _rig.continuous_to_discrete()
+		_z_label.text = "Z %.2f (%s) · plane %d · τ=%.2f" % [
+			float(_rig.z_scale),
+			str(discrete.get("pole", "")),
+			int(_rig.snap_plane_index),
+			float(discrete.get("blend_tau", 0.0)),
+		]
+	var t_off: float = float(_stance.get("t_offset", 0.0))
+	if _t_label:
+		_t_label.text = "T %.2f (%s) · scrub Past ↔ Future" % [t_off, NavStanceScript.t_pole_label(t_off)]
+	var y_off: float = float(_stance.get("y_stratum", 0.0))
+	if _y_label:
+		_y_label.text = "Y %.2f (%s) · Distal / Deep" % [y_off, NavStanceScript.y_pole_label(y_off)]
+	if _grid_label:
+		_grid_label.text = "Grid: %s" % str(_stance.get("grid_mode", NavStanceScript.GRID_CLOSURE_MAP))
+	if _overton_label:
+		_overton_label.text = "Window of Overton · %s · depth %d · fp=%s" % [
+			str(_overton.get("anchor_id", "(none)")),
+			int(_overton.get("reanchor_depth", 0)),
+			str(_overton.get("seed_fingerprint", "")).substr(0, 12),
+		]
 
 
 func _on_z_slider_changed(value: float) -> void:
 	await set_z_scale(value)
 
 
+func _on_t_slider_changed(value: float) -> void:
+	set_t_offset(value)
+
+
+func _on_y_slider_changed(value: float) -> void:
+	set_y_stratum(value)
+
+
 func _on_focal_plane_changed(plane_idx: int, z_value: float) -> void:
 	focal_plane_changed.emit(plane_idx, z_value)
-	_refresh_z_label()
+	_stance = NavStanceScript.with_updates(_stance, {"z_scale": z_value})
+	_refresh_axis_labels()
 	_update_status()
 
 
@@ -255,9 +406,15 @@ func _rebuild_visuals() -> void:
 	for child in _node_container.get_children():
 		child.queue_free()
 	_visual_nodes.clear()
+	_tension_nodes.clear()
 	var weighted: Array = []
+	var floor_w: float = float(_stance.get("weight_floor", 0.0))
 	for cid_any in _weights_by_id.keys():
-		weighted.append(_weights_by_id[cid_any])
+		var w_item: Dictionary = _weights_by_id[cid_any]
+		var eff: Dictionary = w_item.get("effective", {}) if typeof(w_item.get("effective", {})) == TYPE_DICTIONARY else {}
+		if float(eff.get("magnitude", 0.0)) < floor_w and not WindowOfOvertonScript.is_forbidden_nebula(w_item):
+			continue
+		weighted.append(w_item)
 	_focus_frame = ChunkAggregatorScript.aggregate_focus_frame(
 		weighted,
 		occupancy_cells=_occupancy_cells,
@@ -291,8 +448,86 @@ func _rebuild_visuals() -> void:
 				_node_container.add_child(beacon)
 				_visual_nodes["bleed_%s" % cid] = beacon
 				index += 1
+	_draw_dual_tension_ghosts()
 	_update_status()
 	_apply_camera()
+
+
+func _placement_for(closure_id: String) -> Dictionary:
+	var meta: Dictionary = _meta_by_id.get(closure_id, {"closure_id": closure_id}) if typeof(_meta_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {"closure_id": closure_id}
+	if _lineage_by_id.has(closure_id):
+		meta = meta.duplicate(true)
+		meta["lineage_steps"] = _lineage_by_id[closure_id]
+	var t_rows: Array = TAxisTimelineScript.place_on_t_axis(
+		[meta],
+		str(_stance.get("overton_anchor_id", "")),
+		float(_stance.get("t_offset", 0.0))
+	)
+	var y_rows: Array = YAxisStratifierScript.place_on_y_axis([meta])
+	var t_val: float = float(t_rows[0].get("t", 0.0)) if not t_rows.is_empty() else 0.0
+	var y_val: float = float(y_rows[0].get("y", 0.0)) if not y_rows.is_empty() else 0.0
+	return {
+		"t": t_val,
+		"y": y_val,
+		"dimmed": bool(t_rows[0].get("dimmed", false)) if not t_rows.is_empty() else false,
+		"quadrant": str(y_rows[0].get("quadrant", "")) if not y_rows.is_empty() else "",
+	}
+
+
+func _resolved_node_position(closure_id: String, fallback_index: int) -> Vector3:
+	var placement: Dictionary = _placement_for(closure_id)
+	var cm: Vector3 = DualGridControllerScript.closure_map_position(placement, float(_stance.get("z_scale", 0.55)))
+	var xyz: Vector3 = _xyz_by_id.get(closure_id, Vector3(
+		cos(float(fallback_index) * 0.85) * 2.5,
+		0.0,
+		sin(float(fallback_index) * 0.85) * 2.5
+	))
+	return DualGridControllerScript.morph_position(
+		cm,
+		xyz,
+		str(_stance.get("grid_mode", NavStanceScript.GRID_CLOSURE_MAP)),
+		_morph_t
+	)
+
+
+func _draw_dual_tension_ghosts() -> void:
+	if str(_stance.get("grid_mode", "")) != NavStanceScript.GRID_DUAL_TENSION:
+		return
+	var nodes: Array = []
+	for cid_any in _weights_by_id.keys():
+		var cid: String = String(cid_any)
+		var weight: Dictionary = _weights_by_id[cid]
+		var effective: Dictionary = weight.get("effective", {}) if typeof(weight.get("effective", {})) == TYPE_DICTIONARY else {}
+		var placement: Dictionary = _placement_for(cid)
+		nodes.append({
+			"closure_id": cid,
+			"closure_map_pos": DualGridControllerScript.closure_map_position(placement, float(_stance.get("z_scale", 0.55))),
+			"pattern_xyz_pos": _xyz_by_id.get(cid, Vector3.ZERO),
+			"weight_magnitude": float(effective.get("magnitude", 0.0)),
+			"quadrant": str(placement.get("quadrant", "")),
+		})
+	var tensions: Array = DualGridControllerScript.compute_tension_vectors(nodes)
+	for tension_any in tensions:
+		if typeof(tension_any) != TYPE_DICTIONARY:
+			continue
+		var tension: Dictionary = tension_any
+		var from_pos: Vector3 = tension.get("from_pos", Vector3.ZERO)
+		var to_pos: Vector3 = tension.get("to_pos", Vector3.ZERO)
+		var mid: Vector3 = (from_pos + to_pos) * 0.5
+		var ghost := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.06, 0.06, from_pos.distance_to(to_pos))
+		ghost.mesh = box
+		ghost.position = mid
+		if from_pos.distance_to(to_pos) > 0.001:
+			ghost.look_at(to_pos, Vector3.UP)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.55, 0.55, 0.6, 0.35)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ghost.material_override = mat
+		_node_container.add_child(ghost)
+		_tension_nodes.append(ghost)
 
 
 func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
@@ -344,15 +579,16 @@ func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
 func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Closure_%s" % closure_id
-	var angle: float = float(index) * 0.85
-	var radius: float = 2.5 + float(index % 4) * 0.65
-	root.position = Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
+	root.position = _resolved_node_position(closure_id, index)
 
 	var effective: Dictionary = weight.get("effective", {}) if typeof(weight.get("effective", {})) == TYPE_DICTIONARY else {}
 	var magnitude: float = float(effective.get("magnitude", 0.0))
 	var visual_state: String = str(weight.get("visual_state", WeightVectorEngineScript.VISUAL_PROVISIONAL))
 	var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
 	var dominant: String = str(provisional.get("dominant_factor", WeightVectorEngineScript.FACTOR_NONE))
+	var placement: Dictionary = _placement_for(closure_id)
+	if bool(placement.get("dimmed", false)):
+		magnitude = magnitude * 0.45
 
 	var body := MeshInstance3D.new()
 	body.name = "Body"
@@ -474,15 +710,142 @@ func _dominant_color(dominant: String) -> Color:
 
 func _on_audit_toggled(pressed: bool) -> void:
 	_show_gated = pressed
+	_stance = NavStanceScript.with_updates(_stance, {"audit_lens": pressed})
 	_rebuild_visuals()
 	_update_status()
 	if _selected_closure_id != "":
 		_update_inspector(get_weight(_selected_closure_id))
+	stance_changed.emit(get_stance())
 
 
 func select_closure(closure_id: String) -> void:
 	_selected_closure_id = String(closure_id).strip_edges()
+	_overton = WindowOfOvertonScript.set_preview(_overton, _selected_closure_id)
+	if _reanchor_button:
+		_reanchor_button.disabled = _selected_closure_id.is_empty()
+	if _lineage_button:
+		_lineage_button.disabled = _selected_closure_id.is_empty()
 	_update_inspector(get_weight(_selected_closure_id))
+	_refresh_axis_labels()
+
+
+func _on_grid_mode_pressed() -> void:
+	_stance = DualGridControllerScript.cycle_grid_mode(_stance)
+	_morph_t = 0.0
+	_refresh_axis_labels()
+	_rebuild_visuals()
+	stance_changed.emit(get_stance())
+
+
+func _on_oscillate_pressed() -> void:
+	if _oscillating:
+		_stance = ProxistanceOperatorScript.oscillate_release(_stance)
+		_oscillating = false
+		if _oscillate_button:
+			_oscillate_button.text = "Oscillate Y↔Z"
+	else:
+		var toward_deep: bool = float(_stance.get("y_stratum", 0.0)) >= 0.0
+		_stance = ProxistanceOperatorScript.oscillate_start(_stance, toward_deep)
+		_oscillating = true
+		if _oscillate_button:
+			_oscillate_button.text = "Release Oscillate"
+	if _rig != null:
+		_rig.set_z_scale(float(_stance.get("z_scale", 0.55)))
+	if _y_slider:
+		_y_slider.set_value_no_signal(float(_stance.get("y_stratum", 0.0)))
+	_refresh_axis_labels()
+	_rebuild_visuals()
+	stance_changed.emit(get_stance())
+
+
+func _on_reanchor_pressed() -> void:
+	if _selected_closure_id.is_empty():
+		return
+	var meta: Dictionary = _meta_by_id.get(_selected_closure_id, {}) if typeof(_meta_by_id.get(_selected_closure_id, {})) == TYPE_DICTIONARY else {}
+	var req: Dictionary = WindowOfOvertonScript.build_reanchor_request(
+		_selected_closure_id,
+		str(meta.get("content_hash", "sha256:local")),
+		_seed_spec,
+		{"kind": "person", "id": actor_id, "label": actor_label},
+		{
+			"row_addr": meta.get("row_addr", []),
+			"col_addr": meta.get("col_addr", []),
+		}
+	)
+	var response: Dictionary = {"ok": true, "seed_fingerprint": "local_fp", "reanchor_provenance": {}}
+	if hub != null and hub.has_method("closure_reanchor"):
+		response = await hub.closure_reanchor(req)
+	else:
+		response = {
+			"ok": true,
+			"seed_fingerprint": "offline_%s" % _selected_closure_id,
+			"reanchor_provenance": {
+				"schema": WindowOfOvertonScript.SCHEMA_REANCHOR,
+				"parent_closure_id": _selected_closure_id,
+				"parent_content_hash": str(meta.get("content_hash", "sha256:local")),
+				"parent_address": req.get("parent_address", {}),
+				"seed_fingerprint": "offline_%s" % _selected_closure_id,
+				"stfxl_op": "branch",
+			},
+		}
+	if not bool(response.get("ok", false)):
+		if _status_label:
+			_status_label.text = "Reanchor failed: %s" % str(response.get("error", response.get("detail", "unknown")))
+		return
+	_overton = WindowOfOvertonScript.apply_reanchor_response(_overton, response)
+	_stance = ProxistanceOperatorScript.recontextualise_commit_updates(
+		_stance,
+		_selected_closure_id,
+		str(response.get("seed_fingerprint", "")),
+		int(_overton.get("reanchor_depth", 0))
+	)
+	if _t_slider:
+		_t_slider.set_value_no_signal(0.0)
+	if _y_slider:
+		_y_slider.set_value_no_signal(0.0)
+	_refresh_axis_labels()
+	_rebuild_visuals()
+	reanchor_committed.emit(response.get("reanchor_provenance", {}) if typeof(response.get("reanchor_provenance", {})) == TYPE_DICTIONARY else {})
+	stance_changed.emit(get_stance())
+
+
+func _on_lineage_pressed() -> void:
+	if _selected_closure_id.is_empty():
+		return
+	var meta: Dictionary = _meta_by_id.get(_selected_closure_id, {}) if typeof(_meta_by_id.get(_selected_closure_id, {})) == TYPE_DICTIONARY else {}
+	var row_addr: Array = meta.get("row_addr", [0, 1]) if typeof(meta.get("row_addr", [])) == TYPE_ARRAY else [0, 1]
+	var col_addr: Array = meta.get("col_addr", [1, 0]) if typeof(meta.get("col_addr", [])) == TYPE_ARRAY else [1, 0]
+	if row_addr.is_empty():
+		row_addr = [0, 1]
+	if col_addr.is_empty():
+		col_addr = [1, 0]
+	var req: Dictionary = YAxisStratifierScript.lineage_request(row_addr, col_addr, _seed_spec, true)
+	var response: Dictionary = {"ok": true, "steps": []}
+	if hub != null and hub.has_method("closure_lineage"):
+		response = await hub.closure_lineage(req)
+	else:
+		response = {
+			"ok": true,
+			"steps": [
+				{"level": 0, "row_digit": int(row_addr[0]), "col_digit": int(col_addr[0]), "seed_entry": 1, "cumulative_sign": 1},
+			],
+			"twins": {"antipode": {"row_addr": [3, 2], "col_addr": [2, 3]}, "row_twins": []},
+		}
+	if not bool(response.get("ok", false)):
+		if _status_label:
+			_status_label.text = "Lineage failed: %s" % str(response.get("error", "unknown"))
+		return
+	var steps: Array = response.get("steps", []) if typeof(response.get("steps", [])) == TYPE_ARRAY else []
+	_lineage_by_id[_selected_closure_id] = steps
+	# Moving into Deep/Ayé never sends negative depth — only UI stratum.
+	_stance = NavStanceScript.with_updates(_stance, {"y_stratum": -0.75})
+	if _y_slider:
+		_y_slider.set_value_no_signal(-0.75)
+	if _status_label:
+		_status_label.text = "Lineage steps: %d (Deep/Ayé)" % steps.size()
+	_refresh_axis_labels()
+	_rebuild_visuals()
+	stance_changed.emit(get_stance())
 
 
 func _update_inspector(weight: Variant) -> void:
@@ -699,12 +1062,16 @@ func _drill_into_entity(entity: Dictionary) -> void:
 func _apply_camera() -> void:
 	if _camera == null:
 		return
-	var target := Vector3.ZERO
+	# Passive T/Y scrub pans the look target; Overton anchor stays conceptually at origin.
+	var target := Vector3(
+		float(_stance.get("t_offset", 0.0)) * 6.0,
+		float(_stance.get("y_stratum", 0.0)) * 2.0,
+		0.0
+	)
 	var offset := Vector3(
 		sin(_orbit_yaw) * cos(_orbit_pitch),
 		sin(_orbit_pitch) * -1.0,
 		cos(_orbit_yaw) * cos(_orbit_pitch)
 	) * _orbit_radius
-	# Keep a top-down-biased orbit over the white field.
 	_camera.position = target + offset + Vector3(0.0, 2.5, 0.0)
 	_camera.look_at(target, Vector3.UP)

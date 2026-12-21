@@ -196,6 +196,126 @@ def row_at(seed_matrix: Any, row: int, depth: int, *, pm1: bool = False) -> np.n
     return row_at_address(seed_matrix, index_to_address(row, depth, s), pm1=pm1)
 
 
+# --- Read-only inward lineage (ADR-002 Lever 5; never fake negative depth) ---
+
+@dataclass(frozen=True)
+class LineageEntry:
+    """One prefix step on the inward walk of a hierarchical address."""
+
+    level: int
+    row_digit: int
+    col_digit: int
+    seed_entry: int
+    cumulative_sign: int
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "level": int(self.level),
+            "row_digit": int(self.row_digit),
+            "col_digit": int(self.col_digit),
+            "seed_entry": int(self.seed_entry),
+            "cumulative_sign": int(self.cumulative_sign),
+        }
+
+
+def lineage_at_address(
+    seed_matrix: Any,
+    row_addr: Sequence[int],
+    col_addr: Sequence[int],
+    *,
+    pm1: bool = True,
+) -> List[LineageEntry]:
+    """Walk prefix digits m = 0..k-1 of one address (read-only inward lineage).
+
+    Orthogonal to bit-polarity ``mirror`` / ``complement``. Does not expand the
+    field and never accepts a negative depth.
+    """
+    sp = bits_to_pm1(_as_bit_seed(seed_matrix))
+    s = sp.shape[0]
+    r, c = _check_addr(row_addr, s), _check_addr(col_addr, s)
+    if len(r) != len(c):
+        raise ValueError("row_addr and col_addr must have equal length")
+    steps: List[LineageEntry] = []
+    sign = 1
+    for level, (rd, cd) in enumerate(zip(r, c)):
+        entry_pm1 = int(sp[rd, cd])
+        sign *= entry_pm1
+        steps.append(LineageEntry(
+            level=level,
+            row_digit=int(rd),
+            col_digit=int(cd),
+            seed_entry=entry_pm1 if pm1 else (1 if entry_pm1 > 0 else 0),
+            cumulative_sign=sign if pm1 else (1 if sign > 0 else 0),
+        ))
+    return steps
+
+
+def lineage_at(
+    seed_matrix: Any,
+    row: int,
+    col: int,
+    depth: int,
+    *,
+    pm1: bool = True,
+) -> List[LineageEntry]:
+    """Inward lineage for integer (row, col) at ``depth`` (depth must be >= 0)."""
+    if int(depth) < 0:
+        raise ValueError("depth must be >= 0")
+    s = _as_bit_seed(seed_matrix).shape[0]
+    return lineage_at_address(
+        seed_matrix,
+        index_to_address(row, depth, s),
+        index_to_address(col, depth, s),
+        pm1=pm1,
+    )
+
+
+def twin_cells(
+    seed_matrix: Any,
+    row_addr: Sequence[int],
+    col_addr: Sequence[int],
+) -> Dict[str, Any]:
+    """Polarity twins for an address: row twins (complement seed-row digits) and antipode.
+
+    Distinct from inward lineage — flipping polarity digits is not negative depth.
+    """
+    seed = _as_bit_seed(seed_matrix)
+    s = seed.shape[0]
+    r, c = _check_addr(row_addr, s), _check_addr(col_addr, s)
+    if len(r) != len(c):
+        raise ValueError("row_addr and col_addr must have equal length")
+
+    # Antipode: complement every digit (s - 1 - d) — opposite corner of the hypercube.
+    antipode_row = tuple((s - 1 - d) for d in r)
+    antipode_col = tuple((s - 1 - d) for d in c)
+
+    # Row twins: same col address, each row digit replaced by a complementary-row twin
+    # when the seed has a row that is the bitwise complement of seed[row_digit].
+    row_twins: List[Dict[str, Any]] = []
+    seed_rows = [tuple(int(v) for v in seed[i].tolist()) for i in range(s)]
+    for level, rd in enumerate(r):
+        target = tuple(1 - v for v in seed_rows[rd])
+        matches = [i for i, row in enumerate(seed_rows) if row == target and i != rd]
+        for twin_digit in matches:
+            twin_addr = list(r)
+            twin_addr[level] = twin_digit
+            row_twins.append({
+                "level": level,
+                "row_addr": twin_addr,
+                "col_addr": list(c),
+                "twin_row_digit": twin_digit,
+            })
+
+    return {
+        "row_twins": row_twins,
+        "antipode": {
+            "row_addr": list(antipode_row),
+            "col_addr": list(antipode_col),
+            "value_pm1": cell_at_address(seed, antipode_row, antipode_col, pm1=True),
+        },
+    }
+
+
 def complementarity_report(matrix: np.ndarray) -> Dict[str, Any]:
     """Per-row complement (Ìbejì) statistics over the unique rows."""
     rows = {tuple(int(v) for v in row.tolist()) for row in matrix}

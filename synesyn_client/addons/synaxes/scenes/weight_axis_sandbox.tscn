@@ -85,12 +85,46 @@ theme_override_constants/separation = 10
 [node name="Header" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "Weight + Multiplane Z Sandbox"
+text = "Four-Axis Closure Map Sandbox"
 
 [node name="StatusLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
 layout_mode = 2
 autowrap_mode = 3
 text = "Closures: 0  |  Focus entities: 0  |  Audit: OFF"
+
+[node name="OvertonLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Window of Overton · Now (T=0) · no anchor"
+
+[node name="ReanchorButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+disabled = true
+text = "Re-anchor Here-and-Now (Lever 4)"
+
+[node name="TAxisLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "T 0.00 (Now) · scrub Past ↔ Future"
+
+[node name="TAxisSlider" type="HSlider" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+min_value = -1.0
+max_value = 1.0
+step = 0.01
+value = 0.0
+
+[node name="YAxisLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Y 0.00 (Horizon) · Distal / Deep"
+
+[node name="YAxisSlider" type="HSlider" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+min_value = -1.0
+max_value = 1.0
+step = 0.01
+value = 0.0
 
 [node name="ZScaleLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
 layout_mode = 2
@@ -102,6 +136,30 @@ layout_mode = 2
 max_value = 1.0
 step = 0.01
 value = 0.55
+
+[node name="GridModeLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Grid: closure_map"
+
+[node name="GridModeButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+text = "Cycle Grid Mode (Map / XYZ / Dual-Tension)"
+
+[node name="ProxistanceRow" type="HBoxContainer" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="OscillateButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ProxistanceRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Oscillate Y↔Z"
+
+[node name="LineageButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ProxistanceRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+text = "Lineage (L5)"
 
 [node name="AuditLensToggle" type="CheckButton" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
 layout_mode = 2

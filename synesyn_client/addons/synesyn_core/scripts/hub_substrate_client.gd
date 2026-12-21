@@ -409,6 +409,45 @@ func closure_collapse(index: int, seed_spec: Dictionary = {}, depth: int = 3) ->
 		body["symbols"] = seed_spec["symbols"]
 	return await _post_json(base_url.rstrip("/") + "/closure/collapse", body)
 
+func closure_reanchor(spec: Dictionary) -> Dictionary:
+	## ADR-0037 / Lever 4: spawn fresh expansion with parent-anchor provenance.
+	var body := {
+		"parent_closure_id": str(spec.get("parent_closure_id", "")).strip_edges(),
+		"parent_content_hash": str(spec.get("parent_content_hash", "")).strip_edges(),
+		"depth": int(spec.get("depth", 3)),
+		"lexicon": str(spec.get("lexicon", "ifa_odu")),
+		"family": str(spec.get("family", "")),
+	}
+	if spec.has("parent_address"):
+		body["parent_address"] = spec["parent_address"]
+	if spec.has("seed_spec"):
+		body["seed_spec"] = spec["seed_spec"]
+	if spec.has("seed_matrix"):
+		body["seed_matrix"] = spec["seed_matrix"]
+	if spec.has("symbols"):
+		body["symbols"] = spec["symbols"]
+	if spec.has("reanchored_by"):
+		body["reanchored_by"] = spec["reanchored_by"]
+	return await _post_json(base_url.rstrip("/") + "/closure/reanchor", body)
+
+func closure_lineage(spec: Dictionary) -> Dictionary:
+	## ADR-0038 / Lever 5: read-only inward lineage (never negative depth).
+	var body := {
+		"row_addr": spec.get("row_addr", []) if typeof(spec.get("row_addr", [])) == TYPE_ARRAY else [],
+		"col_addr": spec.get("col_addr", []) if typeof(spec.get("col_addr", [])) == TYPE_ARRAY else [],
+		"include_twins": bool(spec.get("include_twins", false)),
+		"pm1": bool(spec.get("pm1", true)),
+		"lexicon": str(spec.get("lexicon", "ifa_odu")),
+		"family": str(spec.get("family", "primary")),
+	}
+	if spec.has("seed_matrix"):
+		body["seed_matrix"] = spec["seed_matrix"]
+	if spec.has("symbols"):
+		body["symbols"] = spec["symbols"]
+	if spec.has("depth"):
+		body["depth"] = maxi(0, int(spec.get("depth", 0)))
+	return await _post_json(base_url.rstrip("/") + "/closure/lineage", body)
+
 func stfx_store_export_legacy_memory() -> Dictionary:
 	return await _post_json(base_url.rstrip("/") + "/stfx-store/migrations/stfx-memory/export", {})
 

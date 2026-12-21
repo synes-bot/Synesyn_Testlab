@@ -102,7 +102,9 @@ Product: `docs/product-requirements/PRD-SYNAXES-CLOSURE-MAP-NAVIGATION.md`
 - [x] (Phase 2 / ADR 0036) `MultiplaneCameraRig` + Z dolly (`Singular ↔ Manifold`) with hysteresis.
 - [x] (Phase 2) CDCP four-entity `ChunkAggregator` ranked by effective Weight + drill-down.
 - [x] (Phase 2) Weight sandbox integrates multiplane Z + focus-frame chunking + salience bleed.
-- [ ] (later) Window of Overton (T/Y), cross-axis Proxistance (ADRs deferred).
+- [x] (Phase 3 / ADR 0037) Lever 4 `POST /closure/reanchor` (`stfx.reanchor.v1`) + Window of Overton HUD + T scrub.
+- [x] (Phase 4 / ADR 0038) Lever 5 lineage + Y Distal/Deep + `NavStance` Proxistance + dual-grid modes in sandbox.
+- [x] (Phase 3–4 tests) Hub pytest Levers 4–5; headless Overton/T and Y/Proxistance/dual-grid scripts.
 
 ## I) Navigable default path (PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH)
 Product plan: `docs/product-requirements/PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH.md`

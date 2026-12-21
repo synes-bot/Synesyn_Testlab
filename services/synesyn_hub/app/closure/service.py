@@ -18,6 +18,7 @@ culture-neutral; lexicons live here at the binding layer.
 
 from __future__ import annotations
 
+import time
 from typing import Any, Dict, List, Optional, Sequence
 
 from ..stfx_core import (
@@ -25,9 +26,12 @@ from ..stfx_core import (
 	IFA_ODU,
 	Lexicon,
 	Seed,
+	cell_at_address,
 	field_cells_batch,
 	index_to_address,
+	lineage_at_address,
 	occupancy_prefix_window,
+	twin_cells,
 )
 
 
@@ -266,3 +270,88 @@ class ClosureService:
 		if depth is not None:
 			out["depth"] = int(depth)
 		return out
+
+	def reanchor(
+		self,
+		*,
+		parent_closure_id: str,
+		parent_content_hash: str,
+		seed: Seed,
+		depth: int = 3,
+		parent_address: Dict[str, Any] | None = None,
+		reanchored_by: Dict[str, Any] | None = None,
+	) -> Dict[str, Any]:
+		"""ADR-002 Lever 4: spawn a fresh local expansion with parent-anchor provenance.
+
+		Stateless — never mutates stfx_store or prior history. Maps to `.stfxl`
+		``op: "branch"`` when a consumer later logs the envelope.
+		"""
+		cid = str(parent_closure_id or "").strip()
+		chash = str(parent_content_hash or "").strip()
+		if not cid:
+			raise ValueError("parent_closure_id is required")
+		if not chash:
+			raise ValueError("parent_content_hash is required")
+		depth_i = int(depth)
+		if depth_i < 0:
+			raise ValueError("depth must be >= 0")
+		state = CDCPState(seed=seed, depth=depth_i)
+		stats = state.stats()
+		fingerprint = seed.fingerprint()
+		addr = parent_address if isinstance(parent_address, dict) else {}
+		by = reanchored_by if isinstance(reanchored_by, dict) else {}
+		provenance = {
+			"schema": "stfx.reanchor.v1",
+			"parent_closure_id": cid,
+			"parent_content_hash": chash,
+			"parent_address": {
+				"row_addr": list(addr.get("row_addr", [])) if isinstance(addr.get("row_addr", []), list) else [],
+				"col_addr": list(addr.get("col_addr", [])) if isinstance(addr.get("col_addr", []), list) else [],
+			},
+			"seed_fingerprint": fingerprint,
+			"reanchored_by": {
+				"kind": str(by.get("kind", "person")).strip() or "person",
+				"id": str(by.get("id", "")).strip(),
+				"label": str(by.get("label", "")).strip(),
+			},
+			"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+			"stfxl_op": "branch",
+		}
+		return {
+			"ok": True,
+			"seed_fingerprint": fingerprint,
+			"depth": depth_i,
+			"seed": _seed_info(seed),
+			"field_summary": {
+				"side": int(stats.get("side", 0)),
+				"density": float(stats.get("density", 0.0)),
+				"unique_rows": int(stats.get("unique_rows", 0)),
+				"complementary_pairs": int(stats.get("complementary_pairs", 0)),
+			},
+			"reanchor_provenance": provenance,
+		}
+
+	def lineage(
+		self,
+		seed: Seed,
+		row_addr: Sequence[int],
+		col_addr: Sequence[int],
+		*,
+		include_twins: bool = False,
+		pm1: bool = True,
+	) -> Dict[str, Any]:
+		"""ADR-002 Lever 5: read-only inward lineage alongside outward expansion."""
+		steps = lineage_at_address(seed.as_list(), row_addr, col_addr, pm1=True)
+		final_pm1 = int(steps[-1].cumulative_sign) if steps else 0
+		twins = twin_cells(seed.as_list(), row_addr, col_addr) if include_twins else None
+		return {
+			"ok": True,
+			"seed_fingerprint": seed.fingerprint(),
+			"row_addr": [int(d) for d in row_addr],
+			"col_addr": [int(d) for d in col_addr],
+			"final_value_pm1": final_pm1,
+			"final_value": final_pm1 if pm1 else (1 if final_pm1 > 0 else 0),
+			"steps": [step.as_dict() for step in steps],
+			"twins": twins,
+			"cell_value": cell_at_address(seed.as_list(), row_addr, col_addr, pm1=bool(pm1)),
+		}

@@ -197,3 +197,5 @@ nav:
           - "0034 — STFX Store signal read and ascription levers": architectural-decisions/0034-stfx-store-signal-and-ascription-levers.md
           - "0035 — SynAxes Weight vector, poles, and human override policy": architectural-decisions/0035-synaxes-weight-vector-and-overrides.md
           - "0036 — Multiplane snap planes, Z dolly zoom, and CDCP chunking": architectural-decisions/0036-multiplane-snaps-and-z-zoom.md
+          - "0037 — Movable Window of Overton HUD and bidirectional T-axis": architectural-decisions/0037-window-of-overton-and-t-axis.md
+          - "0038 — Y-axis stratification, Proxistance, and dual-grid tension": architectural-decisions/0038-proxistance-y-axis-and-dual-grid.md
