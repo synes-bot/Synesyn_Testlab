@@ -48,6 +48,9 @@ const SandboxHubBridgeScript = preload(
 const SandboxCorpusLoaderScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/sandbox_corpus_loader.gd"
 )
+const SandboxSensemakingBridgeScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_sensemaking_bridge.gd"
+)
 
 signal weight_updated(closure_id: String, weight: Dictionary)
 signal override_committed(closure_id: String, ascription: Dictionary)
@@ -133,7 +136,9 @@ var _proj_to_by_id: Dictionary = {}
 var _syncing_proj_ui: bool = false
 var _hud: Node = null
 var _corpus: Node = null
+var _sense: Node = null
 var _rationale_for_closure_id: String = ""
+var _listed_by_id: Dictionary = {}
 
 func _ready() -> void:
 	_stance = NavStanceScript.default_stance()
@@ -156,6 +161,13 @@ func _ready() -> void:
 	_corpus.name = "SandboxCorpusLoader"
 	add_child(_corpus)
 	_corpus.configure(self)
+	_sense = SandboxSensemakingBridgeScript.new()
+	_sense.name = "SandboxSensemakingBridge"
+	add_child(_sense)
+	var sense_vbox: VBoxContainer = get_node_or_null(
+		"SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"
+	) as VBoxContainer
+	_sense.configure(self, sense_vbox)
 	call_deferred("_bootstrap_hub_connection")
 
 func _bind_inspector_controls() -> void:
@@ -199,6 +211,10 @@ func _init_nordic_chrome() -> void:
 	_hud.drawer_toggled.connect(_on_hud_drawer_toggled)
 	if _hud.has_signal("hub_reload_requested"):
 		_hud.hub_reload_requested.connect(func() -> void: await connect_and_load_hub())
+	if _hud.has_signal("hub_connect_requested"):
+		_hud.hub_connect_requested.connect(_on_hub_connect_requested)
+	if _hud.has_signal("corpus_filter_changed"):
+		_hud.corpus_filter_changed.connect(func(_state: Dictionary) -> void: _rebuild_visuals())
 	_set_inspector_drawer(false)
 	# Legacy top Overton label — superseded by the bottom-left floating Overton pill.
 	if _overton_hud_label:
@@ -556,6 +572,8 @@ func _rebuild_visuals() -> void:
 				index += 1
 	_draw_weight_delta_ghosts()
 	_draw_dual_tension_ghosts()
+	if _sense and not _selected_closure_id.is_empty():
+		_sense.rebuild_edge_threads(_selected_closure_id)
 	_update_status()
 	_apply_camera()
 
@@ -819,17 +837,23 @@ func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
 		or _proj_v == AxisProjectionScript.AXIS_W
 		or _proj_preset != AxisProjectionScript.PRESET_MULTIPLANE
 	)
-	return SandboxVisualsScript.make_chunk_node(entity, index, soft_bg)
+	var chunk_node: Node3D = SandboxVisualsScript.make_chunk_node(entity, index, soft_bg)
+	if _sense and _sense.should_dim_entity(entity):
+		chunk_node.modulate.a = 0.42
+	return chunk_node
 
 func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> Node3D:
 	var placement: Dictionary = _placement_for(closure_id)
 	var meta: Dictionary = _meta_by_id.get(closure_id, {}) if typeof(_meta_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
 	var display_name: String = SandboxHubBridgeScript.short_display_name(closure_id, meta)
+	var dimmed: bool = bool(placement.get("dimmed", false))
+	if _sense and _sense.should_dim_closure(closure_id):
+		dimmed = true
 	return SandboxVisualsScript.make_closure_node(
 		closure_id,
 		weight,
 		_resolved_node_position(closure_id, index),
-		bool(placement.get("dimmed", false)),
+		dimmed,
 		index,
 		display_name
 	)
@@ -862,7 +886,15 @@ func select_closure(closure_id: String) -> void:
 	if _lineage_button:
 		_lineage_button.disabled = _selected_closure_id.is_empty()
 	_update_inspector(get_weight(_selected_closure_id))
+	if _sense and not _selected_closure_id.is_empty():
+		_sense.on_closure_selected(_selected_closure_id)
+	elif _sense:
+		_sense.clear_selection_panels()
 	_refresh_axis_labels()
+
+func _on_hub_connect_requested(base_url: String) -> void:
+	if _sense:
+		_sense.apply_hub_base_url(base_url)
 
 func _on_grid_mode_pressed() -> void:
 	_stance = DualGridControllerScript.cycle_grid_mode(_stance)
@@ -913,6 +945,8 @@ func _update_inspector(weight: Variant) -> void:
 			_rationale_edit.placeholder_text = "Human ascription rationale (required)"
 			_rationale_edit.text = ""
 		_rationale_for_closure_id = ""
+		if _sense:
+			_sense.clear_selection_panels()
 		return
 
 	var w: Dictionary = weight
@@ -1090,6 +1124,10 @@ func _pick_at(screen_pos: Vector2) -> void:
 		return
 	if collider.has_meta("entity"):
 		var entity: Dictionary = collider.get_meta("entity")
+		# Folded CDCP chunks open the member drawer; Unfold steps Z intentionally.
+		if not bool(entity.get("is_singular", false)) and _sense:
+			_sense.select_chunk(entity)
+			return
 		await _drill_into_entity(entity)
 		return
 	var cid: String = ""

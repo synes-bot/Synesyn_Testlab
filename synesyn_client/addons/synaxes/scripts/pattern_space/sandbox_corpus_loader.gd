@@ -119,6 +119,7 @@ func apply_signal_fixtures(
 		host._ascriptions_by_id.clear()
 		host._weights_by_id.clear()
 		host._meta_by_id.clear()
+		host._listed_by_id.clear()
 	for signals_any in signals_list:
 		if typeof(signals_any) != TYPE_DICTIONARY:
 			continue
@@ -132,6 +133,8 @@ func apply_signal_fixtures(
 		var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(ascriptions)
 		host._weights_by_id[cid] = WeightVectorEngineScript.compute_from_signals(signals, {}, active)
 		var listed_row: Dictionary = listed_by_id.get(cid, {}) if typeof(listed_by_id.get(cid, {})) == TYPE_DICTIONARY else {}
+		if not listed_row.is_empty():
+			host._listed_by_id[cid] = listed_row
 		host._meta_by_id[cid] = SandboxHubBridgeScript.enrich_meta_from_signals(signals, listed_row)
 		if not host._xyz_by_id.has(cid):
 			var idx: int = host._xyz_by_id.size()
@@ -165,3 +168,5 @@ func _notify(message: String, is_error: bool = false) -> void:
 func _set_hub_ui(is_connected: bool, base_url: String) -> void:
 	if host and host._hud and host._hud.has_method("set_hub_connected"):
 		host._hud.set_hub_connected(is_connected, base_url)
+	if host and host._sense and host._sense.has_method("refresh_hub_workspace_label"):
+		host._sense.refresh_hub_workspace_label()

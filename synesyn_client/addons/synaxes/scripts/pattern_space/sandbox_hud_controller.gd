@@ -6,6 +6,12 @@ const SynAxesThemeScript = preload("res://scripts/synaxes_theme.gd")
 const AxisProjectionScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/axis_projection.gd"
 )
+const SandboxCorpusFilterScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_corpus_filter.gd"
+)
+const SandboxHubPopoverScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_hub_popover.gd"
+)
 
 const INSPECTOR_WIDTH := 340.0
 const INSPECTOR_MARGIN := 16.0
@@ -21,6 +27,8 @@ signal inset_toggled(is_visible: bool)
 signal popout_toggled(is_open: bool)
 signal nav_tab_selected(tab_id: String)
 signal hub_reload_requested()
+signal hub_connect_requested(base_url: String)
+signal corpus_filter_changed(filter_state: Dictionary)
 
 var host: Control = null
 var world_root: Node3D = null
@@ -32,6 +40,7 @@ var popout_open: bool = false
 var active_tab: String = "nav"
 var lens_h: String = AxisProjectionScript.AXIS_W
 var lens_v: String = AxisProjectionScript.AXIS_Z
+var corpus_filter: Dictionary = SandboxCorpusFilterScript.default_state()
 
 var _chrome: Control = null
 var _top_pill: PanelContainer = null
@@ -59,6 +68,13 @@ var _toast_label: Label = null
 var _toast_timer: float = 0.0
 var _inspector_span: float = INSPECTOR_WIDTH
 var _inspector_pane: Control = null
+var _filter_pill: PanelContainer = null
+var _filter_edit: LineEdit = null
+var _filter_mode_btns: Dictionary = {}
+var _hub_popover: PanelContainer = null
+var _hub_url_edit: LineEdit = null
+var _hub_workspace_label: Label = null
+var _hub_base_url: String = SandboxHubPopoverScript.DEFAULT_URLS[0]
 
 
 func configure(
@@ -80,6 +96,8 @@ func build_chrome() -> void:
 	_chrome.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	host.add_child(_chrome)
 	_build_top_bar()
+	_build_filter_strip()
+	_build_hub_popover()
 	_build_nav_rail()
 	_build_bottom_strip()
 	_build_drawer_toggle()
@@ -127,17 +145,34 @@ func set_audit_pressed(pressed: bool) -> void:
 
 
 func set_hub_connected(is_connected: bool, base_url: String = "") -> void:
+	if not base_url.strip_edges().is_empty():
+		_hub_base_url = SandboxHubPopoverScript.normalize_base_url(base_url)
+		if _hub_url_edit:
+			_hub_url_edit.text = _hub_base_url
 	if _hub_btn == null:
 		return
 	if is_connected:
-		_hub_btn.text = "Reload Hub"
-		_hub_btn.tooltip_text = "Reload closures from %s" % base_url
+		_hub_btn.text = "Hub ▾"
+		_hub_btn.tooltip_text = "Hub connection · %s" % _hub_base_url
 	else:
-		_hub_btn.text = "Connect Hub"
-		_hub_btn.tooltip_text = "Connect / retry Hub at %s" % (
-			base_url if not base_url.is_empty() else "local default"
-		)
+		_hub_btn.text = "Hub ▾"
+		_hub_btn.tooltip_text = "Connect / configure Hub (%s)" % _hub_base_url
 	_layout_for_drawer(drawer_open)
+
+
+func set_hub_workspace_label(text: String) -> void:
+	if _hub_workspace_label:
+		_hub_workspace_label.text = text if not text.strip_edges().is_empty() else "No active workspace"
+
+
+func get_corpus_filter() -> Dictionary:
+	return corpus_filter.duplicate(true)
+
+
+func set_corpus_filter(state: Dictionary) -> void:
+	corpus_filter = SandboxCorpusFilterScript.normalize_state(state)
+	_sync_filter_ui()
+	corpus_filter_changed.emit(corpus_filter)
 
 
 func bind_inspector_pane(pane: Control) -> void:
@@ -265,6 +300,9 @@ func _layout_for_drawer(is_open: bool) -> void:
 	## Keep chrome clear of the floating inspector card (never overlap / clip).
 	var right_pad: float = right_clearance(is_open)
 	_layout_top_bar(right_pad)
+	_layout_filter_strip(right_pad)
+	if _hub_popover and _hub_popover.visible:
+		_position_hub_popover()
 	# Status pill only when drawer is closed — Inspector already shows the same line.
 	if _status_pill:
 		_status_pill.visible = not is_open
@@ -367,8 +405,8 @@ func _build_top_bar() -> void:
 	_audit_btn.toggled.connect(func(pressed: bool) -> void: audit_toggled.emit(pressed))
 	row.add_child(_audit_btn)
 	_hub_btn = Button.new()
-	_hub_btn.text = "Connect Hub"
-	_hub_btn.pressed.connect(func() -> void: hub_reload_requested.emit())
+	_hub_btn.text = "Hub ▾"
+	_hub_btn.pressed.connect(_toggle_hub_popover)
 	row.add_child(_hub_btn)
 
 	_status_pill = PanelContainer.new()
@@ -395,8 +433,8 @@ func _build_top_bar() -> void:
 	_toast_label.anchor_bottom = 0.0
 	_toast_label.offset_left = -280.0
 	_toast_label.offset_right = 280.0
-	_toast_label.offset_top = 76.0
-	_toast_label.offset_bottom = 104.0
+	_toast_label.offset_top = 126.0
+	_toast_label.offset_bottom = 154.0
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
 	_chrome.add_child(_toast_label)
@@ -636,3 +674,149 @@ func _on_v_selected(idx: int) -> void:
 		return
 	var v: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_Y
 	projection_axes_requested.emit(lens_h, v)
+
+
+func _build_filter_strip() -> void:
+	_filter_pill = PanelContainer.new()
+	_filter_pill.name = "CorpusFilterPill"
+	_filter_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	_filter_pill.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(12))
+	_filter_pill.anchor_left = 0.0
+	_filter_pill.anchor_right = 0.0
+	_filter_pill.anchor_top = 0.0
+	_filter_pill.anchor_bottom = 0.0
+	_chrome.add_child(_filter_pill)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_filter_pill.add_child(row)
+	_filter_edit = LineEdit.new()
+	_filter_edit.placeholder_text = "Filter title / id"
+	_filter_edit.custom_minimum_size = Vector2(160, 0)
+	_filter_edit.text_changed.connect(_on_filter_query_changed)
+	row.add_child(_filter_edit)
+	for mode_id in [
+		SandboxCorpusFilterScript.MODE_ALL,
+		SandboxCorpusFilterScript.MODE_OVERRIDDEN,
+		SandboxCorpusFilterScript.MODE_EXCLUDED,
+	]:
+		var btn := Button.new()
+		btn.toggle_mode = true
+		btn.text = mode_id.capitalize() if mode_id != "all" else "All"
+		btn.set_meta("filter_mode", mode_id)
+		btn.pressed.connect(_on_filter_mode_pressed.bind(mode_id))
+		_filter_mode_btns[mode_id] = btn
+		row.add_child(btn)
+	_sync_filter_ui()
+
+
+func _layout_filter_strip(right_pad: float) -> void:
+	if _filter_pill == null:
+		return
+	var host_w: float = host.size.x if host != null and host.size.x > 1.0 else 1440.0
+	var max_right: float = host_w - right_pad - 8.0
+	_filter_pill.offset_left = 16.0
+	_filter_pill.offset_top = 76.0
+	_filter_pill.offset_bottom = 118.0
+	var content_w: float = _filter_pill.get_combined_minimum_size().x
+	_filter_pill.offset_right = minf(16.0 + maxf(content_w, 280.0), max_right)
+
+
+func _sync_filter_ui() -> void:
+	var mode_id: String = str(corpus_filter.get("mode", SandboxCorpusFilterScript.MODE_ALL))
+	if _filter_edit and _filter_edit.text != str(corpus_filter.get("query", "")):
+		_filter_edit.text = str(corpus_filter.get("query", ""))
+	for key in _filter_mode_btns.keys():
+		var btn: Button = _filter_mode_btns[key]
+		btn.set_pressed_no_signal(str(key) == mode_id)
+
+
+func _on_filter_query_changed(new_text: String) -> void:
+	corpus_filter["query"] = new_text.strip_edges()
+	corpus_filter_changed.emit(SandboxCorpusFilterScript.normalize_state(corpus_filter))
+
+
+func _on_filter_mode_pressed(mode_id: String) -> void:
+	corpus_filter["mode"] = mode_id
+	_sync_filter_ui()
+	corpus_filter_changed.emit(SandboxCorpusFilterScript.normalize_state(corpus_filter))
+
+
+func _build_hub_popover() -> void:
+	_hub_popover = PanelContainer.new()
+	_hub_popover.name = "HubConnectionPopover"
+	_hub_popover.visible = false
+	_hub_popover.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hub_popover.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(12))
+	_hub_popover.anchor_left = 0.0
+	_hub_popover.anchor_right = 0.0
+	_hub_popover.anchor_top = 0.0
+	_hub_popover.anchor_bottom = 0.0
+	_chrome.add_child(_hub_popover)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	_hub_popover.add_child(col)
+	var title := Label.new()
+	title.text = "Hub Connection"
+	title.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_primary())
+	col.add_child(title)
+	_hub_url_edit = LineEdit.new()
+	_hub_url_edit.placeholder_text = "http://127.0.0.1:17777"
+	_hub_url_edit.text = _hub_base_url
+	_hub_url_edit.custom_minimum_size = Vector2(260, 0)
+	col.add_child(_hub_url_edit)
+	var presets := HBoxContainer.new()
+	presets.add_theme_constant_override("separation", 6)
+	col.add_child(presets)
+	for url in SandboxHubPopoverScript.DEFAULT_URLS:
+		var pbtn := Button.new()
+		pbtn.text = url.get_file() if url.find(":") >= 0 else url
+		# Show port for clarity.
+		pbtn.text = url.replace("http://127.0.0.1:", ":")
+		pbtn.pressed.connect(func() -> void: _hub_url_edit.text = url)
+		presets.add_child(pbtn)
+	_hub_workspace_label = Label.new()
+	_hub_workspace_label.text = "No active workspace"
+	_hub_workspace_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hub_workspace_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
+	col.add_child(_hub_workspace_label)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	col.add_child(actions)
+	var connect_btn := Button.new()
+	connect_btn.text = "Connect / Reload"
+	connect_btn.pressed.connect(_on_hub_popover_connect)
+	actions.add_child(connect_btn)
+	var close_btn := Button.new()
+	close_btn.text = "Close"
+	close_btn.pressed.connect(func() -> void: _hub_popover.visible = false)
+	actions.add_child(close_btn)
+
+
+func _toggle_hub_popover() -> void:
+	if _hub_popover == null:
+		return
+	_hub_popover.visible = not _hub_popover.visible
+	if _hub_popover.visible:
+		if _hub_url_edit:
+			_hub_url_edit.text = _hub_base_url
+		_position_hub_popover()
+
+
+func _position_hub_popover() -> void:
+	if _hub_popover == null or _top_pill == null:
+		return
+	_hub_popover.offset_left = maxf(_top_pill.offset_right - 320.0, 16.0)
+	_hub_popover.offset_top = 76.0
+	_hub_popover.offset_right = _hub_popover.offset_left + 320.0
+	_hub_popover.offset_bottom = 250.0
+
+
+func _on_hub_popover_connect() -> void:
+	var url: String = SandboxHubPopoverScript.normalize_base_url(
+		_hub_url_edit.text if _hub_url_edit else _hub_base_url
+	)
+	_hub_base_url = url
+	if _hub_popover:
+		_hub_popover.visible = false
+	hub_connect_requested.emit(url)
+	hub_reload_requested.emit()
