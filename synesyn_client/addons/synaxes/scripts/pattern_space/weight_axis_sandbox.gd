@@ -184,8 +184,9 @@ func _init_nordic_chrome() -> void:
 	_hud.audit_toggled.connect(_on_audit_toggled)
 	_hud.drawer_toggled.connect(_on_hud_drawer_toggled)
 	_set_inspector_drawer(false)
+	# Legacy top Overton label — superseded by the bottom-left floating Overton pill.
 	if _overton_hud_label:
-		_overton_hud_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_primary())
+		_overton_hud_label.visible = false
 	for pole in [_pole_left, _pole_right, _pole_top, _pole_bottom]:
 		if pole:
 			pole.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
@@ -467,8 +468,6 @@ func _refresh_axis_labels() -> void:
 	if _overton_label:
 		_overton_label.text = overton_text
 	var hud_overton: String = "Overton  ·  %s  ·  depth %d  ·  %s×%s" % [anchor_id, depth_i, _proj_h, _proj_v]
-	if _overton_hud_label:
-		_overton_hud_label.text = hud_overton
 	if _hud and _hud.has_method("set_projection_readout"):
 		_hud.set_projection_readout(_proj_h, _proj_v, _proj_preset, hud_overton)
 

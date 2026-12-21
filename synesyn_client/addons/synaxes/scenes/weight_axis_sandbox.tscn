@@ -219,6 +219,7 @@ mouse_filter = 2
 color = Color(0.22, 0.26, 0.34, 0.7)
 
 [node name="OvertonHudLabel" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+visible = false
 layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
@@ -228,6 +229,7 @@ offset_top = 28.0
 offset_right = 280.0
 offset_bottom = 52.0
 grow_horizontal = 2
+mouse_filter = 2
 theme_override_colors/font_color = Color(0.18, 0.2, 0.28, 0.85)
 theme_override_font_sizes/font_size = 14
 text = "Overton  ·  (none)  ·  depth 0  ·  T×Y"
