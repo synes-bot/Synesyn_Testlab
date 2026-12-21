@@ -29,9 +29,10 @@ const PRESETS: Dictionary = {
 	PRESET_TRAJECTORY: {"h": AXIS_T, "v": AXIS_W, "label": "Trajectory (T×W)"},
 }
 
-const SPAN_H := 6.0
-const SPAN_V := 4.0
-const SPAN_DEPTH := 3.5
+# Keep planar extents inside the Overton sandbox frustum (fov≈55°, orbit≈6–12).
+const SPAN_H := 2.7
+const SPAN_V := 1.8
+const SPAN_DEPTH := 2.2
 
 
 static func normalize_pair(h_axis: String, v_axis: String) -> Dictionary:
@@ -145,14 +146,23 @@ static func project(
 		"poles": poles,
 		"swapped": bool(pair.get("swapped", false)),
 	}
-	# Signal × Scale: optional provisional→effective Weight delta ghost on H.
-	if h == AXIS_W and values.has("w_provisional"):
+	# Weight override Δ ghost whenever W is on the planar pair (W×Z or T×W).
+	if (h == AXIS_W or v == AXIS_W) and values.has("w_provisional"):
 		var w_prov: float = clampf(float(values.get("w_provisional", 0.5)) * 2.0 - 1.0, -1.0, 1.0)
-		var delta: float = float(values.get("override_delta", 0.0))
-		result["provisional_h"] = w_prov
+		var w_eff: float = axis_scalar(AXIS_W, values)
+		var delta: float = float(values.get("override_delta", w_eff - w_prov))
+		var mag_diff: float = absf(float(values.get("w", 0.5)) - float(values.get("w_provisional", 0.5)))
+		var has_override: bool = bool(values.get("has_human_override", false))
+		var show_delta: bool = absf(delta) > 0.01 or mag_diff > 0.01 or (has_override and mag_diff > 0.005)
+		result["provisional_w"] = w_prov
 		result["override_delta"] = delta
-		result["show_weight_delta"] = absf(delta) > 0.01
-		result["provisional_position"] = Vector3(w_prov * SPAN_H, v_s * SPAN_V, d_s * SPAN_DEPTH * 0.35) + spread
+		result["show_weight_delta"] = show_delta
+		var prov_pos := Vector3(h_s * SPAN_H, v_s * SPAN_V, d_s * SPAN_DEPTH * 0.35) + spread
+		if h == AXIS_W:
+			prov_pos.x = w_prov * SPAN_H + spread.x
+		if v == AXIS_W:
+			prov_pos.y = w_prov * SPAN_V + spread.y
+		result["provisional_position"] = prov_pos
 	else:
 		result["show_weight_delta"] = false
 	return result
@@ -182,6 +192,7 @@ static func values_from_stance_weight(
 		"w": float(effective.get("magnitude", provisional.get("magnitude", 0.5))),
 		"w_provisional": float(provisional.get("magnitude", 0.5)),
 		"override_delta": float(effective.get("override_delta", 0.0)),
+		"has_human_override": bool(effective.get("has_human_override", false)),
 	}
 
 

@@ -7,6 +7,9 @@ const AxisProjectionScript = preload(
 const NavStanceScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/nav_stance.gd"
 )
+const DualGridControllerScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/dual_grid_controller.gd"
+)
 
 
 func _init() -> void:
@@ -19,8 +22,9 @@ func _run() -> void:
 	failures += _expect(_test_h_equals_v_autoswap(), "H==V auto-swap")
 	failures += _expect(_test_signal_scale_weight_delta_shift(), "Signal×Scale Δ shifts H")
 	failures += _expect(_test_presets_preserve_stance(), "presets preserve NavStance")
+	failures += _expect(_test_frustum_spans_and_quarantine_rim(), "frustum spans + quarantine rim")
 	if failures == 0:
-		print("PASS: test_axis_projection (%d checks)" % 4)
+		print("PASS: test_axis_projection (%d checks)" % 5)
 		quit(0)
 	else:
 		printerr("FAIL: test_axis_projection (%d failures)" % failures)
@@ -75,11 +79,11 @@ func _test_signal_scale_weight_delta_shift() -> bool:
 	var stance: Dictionary = NavStanceScript.default_stance()
 	var weight_prov := {
 		"provisional": {"magnitude": 0.3},
-		"effective": {"magnitude": 0.3, "override_delta": 0.0},
+		"effective": {"magnitude": 0.3, "override_delta": 0.0, "has_human_override": false},
 	}
 	var weight_ovr := {
 		"provisional": {"magnitude": 0.3},
-		"effective": {"magnitude": 0.75, "override_delta": 0.45},
+		"effective": {"magnitude": 0.75, "override_delta": 0.45, "has_human_override": true},
 	}
 	var vals_prov: Dictionary = AxisProjectionScript.values_from_stance_weight(stance, weight_prov)
 	var vals_ovr: Dictionary = AxisProjectionScript.values_from_stance_weight(stance, weight_ovr)
@@ -101,6 +105,42 @@ func _test_signal_scale_weight_delta_shift() -> bool:
 		return false
 	var x_ghost: float = float(proj_ovr.get("provisional_position", Vector3.ZERO).x)
 	if absf(x_ghost - x_prov) > 0.05:
+		return false
+	# Extreme Weight stays inside tightened planar span (+ margin).
+	if absf(x_ovr) > AxisProjectionScript.SPAN_H + 0.35:
+		return false
+	# Trajectory (T×W) also exposes a Weight Δ ghost on V.
+	var traj: Dictionary = AxisProjectionScript.project(
+		vals_ovr,
+		AxisProjectionScript.AXIS_T,
+		AxisProjectionScript.AXIS_W
+	)
+	if not bool(traj.get("show_weight_delta", false)):
+		return false
+	var y_ghost: float = float(traj.get("provisional_position", Vector3.ZERO).y)
+	var y_eff: float = float(traj.get("position", Vector3.ZERO).y)
+	if y_eff <= y_ghost:
+		return false
+	return true
+
+
+func _test_frustum_spans_and_quarantine_rim() -> bool:
+	if AxisProjectionScript.SPAN_H > 3.0 or AxisProjectionScript.SPAN_V > 2.2:
+		return false
+	var rim: Vector3 = DualGridControllerScript.quarantine_rim_position(0, 1)
+	# Must sit comfortably inside the default Overton frustum (not the old r≈7.8 ring).
+	if rim.length() > 3.6:
+		return false
+	if absf(rim.z) > 1.0:
+		return false
+	var extreme := {"t": 0.0, "y": 0.0, "z": 0.0, "w": 0.94, "w_provisional": 0.4, "override_delta": 0.54}
+	var proj: Dictionary = AxisProjectionScript.project(
+		extreme,
+		AxisProjectionScript.AXIS_W,
+		AxisProjectionScript.AXIS_Z
+	)
+	var pos: Vector3 = proj.get("position", Vector3.ZERO)
+	if absf(pos.x) > 2.9 or absf(pos.y) > 2.1:
 		return false
 	return true
 

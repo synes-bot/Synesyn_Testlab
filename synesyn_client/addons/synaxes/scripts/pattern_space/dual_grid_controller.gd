@@ -35,21 +35,28 @@ static func closure_map_position(placement: Dictionary, z_scale: float) -> Vecto
 
 static func closure_map_spread(closure_id: String, index: int) -> Vector3:
 	## Deterministic separation so singulars never collapse onto one point when
-	## T/Y metadata is empty or nearly identical.
+	## T/Y metadata is empty or nearly identical. Kept compact so projected
+	## Weight/Scale extremes stay inside the Overton frustum.
 	var digest: int = absi(int(closure_id.hash()))
 	var angle: float = float(index) * 2.399963 + float(digest % 360) * 0.0174533
-	var radial: float = 1.55 + float(digest % 50) * 0.045 + float(index % 5) * 0.62
-	var y_jitter: float = float((digest % 17) - 8) * 0.14 + float(index % 3) * 0.38
-	var z_jitter: float = float((digest % 13) - 6) * 0.12
+	var radial: float = 0.38 + float(digest % 50) * 0.01 + float(index % 5) * 0.14
+	var y_jitter: float = float((digest % 17) - 8) * 0.035 + float(index % 3) * 0.08
+	var z_jitter: float = float((digest % 13) - 6) * 0.03
 	return Vector3(cos(angle) * radial, y_jitter, sin(angle) * radial + z_jitter)
 
 
 static func quarantine_rim_position(slot: int, total: int = 1) -> Vector3:
-	## Place Audit Lens nebulae on a clear outer rim, away from admissible singulars.
+	## Compact upper-right / perimeter arc inside the default Overton frustum.
+	## World depth stays near 0 so nebulae remain visible at Z≈0.22 dolly.
 	var count: int = maxi(total, 1)
-	var angle: float = (TAU * float(slot) / float(count)) + 0.55
-	var radius: float = 7.8 + float(slot % 3) * 0.35
-	return Vector3(cos(angle) * radius, 2.1 + float(slot % 2) * 0.45, sin(angle) * radius)
+	var t: float = float(slot) / float(count)
+	var angle: float = -0.45 + t * 1.05  # short arc favoring +X / upper-right
+	var radius: float = 2.35 + float(slot % 3) * 0.18
+	return Vector3(
+		cos(angle) * radius,
+		1.05 + float(slot % 2) * 0.35 + t * 0.2,
+		sin(angle) * radius * 0.12
+	)
 
 
 static func fallback_pattern_xyz(closure_id: String, index: int) -> Vector3:

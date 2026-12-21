@@ -484,9 +484,15 @@ func _rebuild_visuals() -> void:
 		var key: String = str(entity.get("closure_id", "chunk_%d" % index))
 		_visual_nodes[key] = node
 		index += 1
-	# Audit Lens: render quarantined ADR 0016 closures on a clear outer rim.
+	# Audit Lens: render quarantined ADR 0016 closures on a clear in-frustum rim.
 	if _show_gated:
 		var quarantined: Array = _focus_frame.get("quarantined", []) if typeof(_focus_frame.get("quarantined", [])) == TYPE_ARRAY else []
+		# Belt-and-suspenders: scan weights if aggregator left quarantined empty.
+		if quarantined.is_empty():
+			for cid_any in _weights_by_id.keys():
+				var w_scan: Dictionary = _weights_by_id[cid_any]
+				if WindowOfOvertonScript.is_forbidden_nebula(w_scan):
+					quarantined.append(w_scan)
 		var q_slot: int = 0
 		var q_total: int = quarantined.size()
 		for q_any in quarantined:
@@ -494,7 +500,7 @@ func _rebuild_visuals() -> void:
 				continue
 			var q_weight: Dictionary = q_any
 			var q_cid: String = str(q_weight.get("closure_id", "")).strip_edges()
-			if q_cid.is_empty() or _visual_nodes.has(q_cid):
+			if q_cid.is_empty() or _visual_nodes.has(q_cid) or _visual_nodes.has("excluded_%s" % q_cid):
 				continue
 			var nebula: Node3D = _make_quarantine_node(q_cid, q_weight, q_slot, q_total)
 			_node_container.add_child(nebula)
@@ -525,8 +531,8 @@ func _rebuild_visuals() -> void:
 
 
 func _draw_weight_delta_ghosts() -> void:
-	## Signal × Scale: horizontal provisional→effective Weight delta bars.
-	if _proj_h != AxisProjectionScript.AXIS_W:
+	## Draw provisional→effective Weight Δ whenever W is on the planar pair.
+	if _proj_h != AxisProjectionScript.AXIS_W and _proj_v != AxisProjectionScript.AXIS_W:
 		return
 	var idx: int = 0
 	for cid_any in _weights_by_id.keys():
@@ -544,6 +550,18 @@ func _draw_weight_delta_ghosts() -> void:
 			continue
 		var from_pos: Vector3 = projected.get("provisional_position", Vector3.ZERO)
 		var to_pos: Vector3 = projected.get("position", Vector3.ZERO)
+		# Prefer the live node position as the effective endpoint when present.
+		if _visual_nodes.has(cid):
+			var live_node: Node3D = _visual_nodes[cid]
+			if live_node != null and is_instance_valid(live_node):
+				to_pos = live_node.position
+				# Keep the non-Weight planar axis locked so the bar stays axial.
+				if _proj_h == AxisProjectionScript.AXIS_W:
+					from_pos.y = to_pos.y
+					from_pos.z = to_pos.z
+				elif _proj_v == AxisProjectionScript.AXIS_W:
+					from_pos.x = to_pos.x
+					from_pos.z = to_pos.z
 		var parts: Array = SandboxVisualsScript.make_weight_delta_bar(from_pos, to_pos)
 		for part_any in parts:
 			var part: MeshInstance3D = part_any
@@ -1156,10 +1174,10 @@ func _drill_into_entity(entity: Dictionary) -> void:
 func _apply_camera() -> void:
 	if _camera == null:
 		return
-	# Passive T/Y scrub pans the look target; Overton anchor stays conceptually at origin.
+	# Passive T/Y scrub pans the look target; match AxisProjection planar spans.
 	var target := Vector3(
-		float(_stance.get("t_offset", 0.0)) * 6.0,
-		float(_stance.get("y_stratum", 0.0)) * 2.0,
+		float(_stance.get("t_offset", 0.0)) * AxisProjectionScript.SPAN_H,
+		float(_stance.get("y_stratum", 0.0)) * AxisProjectionScript.SPAN_V,
 		0.0
 	)
 	var offset := Vector3(

@@ -24,10 +24,13 @@ static func dominant_color(dominant: String) -> Color:
 static func body_material(visual_state: String, magnitude: float, dominant: String) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	if visual_state == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED:
-		material.albedo_color = Color(0.58, 0.12, 0.1, 0.58)
+		material.albedo_color = Color(0.86, 0.14, 0.1, 0.72)
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.emission_enabled = true
+		material.emission = Color(0.72, 0.08, 0.05)
+		material.emission_energy = 0.85
 		return material
 	var base: Color = dominant_color(dominant)
 	base.a = 0.95
@@ -210,39 +213,43 @@ static func make_closure_node(
 
 
 static func make_quarantine_node(closure_id: String, node_position: Vector3) -> Node3D:
+	## Unmistakable vermilion nebula + charcoal-vermilion ring for Audit Lens.
 	var root := Node3D.new()
 	root.name = "Excluded_%s" % closure_id
 	root.position = node_position
 	var body := MeshInstance3D.new()
 	body.name = "NebulaBody"
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.62
-	sphere.height = 1.24
+	sphere.radius = 0.72
+	sphere.height = 1.44
 	body.mesh = sphere
 	body.material_override = body_material(WeightVectorEngineScript.VISUAL_HARD_EXCLUDED, 0.2, "")
 	root.add_child(body)
 	var ring := MeshInstance3D.new()
 	ring.name = "NebulaRing"
 	var ring_mesh := SphereMesh.new()
-	ring_mesh.radius = 0.88
-	ring_mesh.height = 1.76
+	ring_mesh.radius = 1.05
+	ring_mesh.height = 2.1
 	ring.mesh = ring_mesh
-	ring.scale = Vector3(1.0, 0.12, 1.0)
+	ring.scale = Vector3(1.0, 0.14, 1.0)
 	var ring_mat := StandardMaterial3D.new()
-	ring_mat.albedo_color = Color(0.22, 0.18, 0.2, 0.85)
+	ring_mat.albedo_color = Color(0.18, 0.08, 0.09, 0.92)
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ring_mat.emission_enabled = true
+	ring_mat.emission = Color(0.45, 0.05, 0.04)
+	ring_mat.emission_energy = 0.55
 	ring.material_override = ring_mat
 	root.add_child(ring)
 	var outer := MeshInstance3D.new()
 	outer.name = "NebulaShell"
 	var outer_mesh := SphereMesh.new()
-	outer_mesh.radius = 0.78
-	outer_mesh.height = 1.56
+	outer_mesh.radius = 0.92
+	outer_mesh.height = 1.84
 	outer.mesh = outer_mesh
 	var outer_mat := StandardMaterial3D.new()
-	outer_mat.albedo_color = Color(0.5, 0.1, 0.08, 0.22)
+	outer_mat.albedo_color = Color(0.78, 0.12, 0.08, 0.28)
 	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -250,13 +257,13 @@ static func make_quarantine_node(closure_id: String, node_position: Vector3) -> 
 	root.add_child(outer)
 	var label := Label3D.new()
 	label.text = "[EXCLUDED] %s" % closure_id
-	label.font_size = 26
-	label.outline_size = 8
-	label.modulate = Color(0.62, 0.1, 0.08, 1.0)
-	label.outline_modulate = Color(1, 1, 1, 0.9)
+	label.font_size = 30
+	label.outline_size = 10
+	label.modulate = Color(0.95, 0.18, 0.1, 1.0)
+	label.outline_modulate = Color(0.12, 0.02, 0.02, 0.95)
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = Vector3(0.0, 1.35, 0.0)
+	label.position = Vector3(0.0, 1.45, 0.0)
 	root.add_child(label)
 	var pick := StaticBody3D.new()
 	pick.name = "PickBody"
@@ -264,7 +271,7 @@ static func make_quarantine_node(closure_id: String, node_position: Vector3) -> 
 	pick.input_ray_pickable = true
 	var shape := CollisionShape3D.new()
 	var sphere_shape := SphereShape3D.new()
-	sphere_shape.radius = 0.7
+	sphere_shape.radius = 0.85
 	shape.shape = sphere_shape
 	pick.add_child(shape)
 	pick.set_meta("closure_id", closure_id)
@@ -283,33 +290,53 @@ static func orient_bar_safe(bar: MeshInstance3D, from_pos: Vector3, to_pos: Vect
 
 
 static func make_weight_delta_bar(from_pos: Vector3, to_pos: Vector3) -> Array:
-	## Subtle horizontal override Δ ghost (provisional → effective Weight on H).
-	if from_pos.distance_to(to_pos) < 0.02:
+	## Amber provisional ghost + warm connector from provisional → effective Weight.
+	if from_pos.distance_to(to_pos) < 0.015:
 		return []
 	var mid: Vector3 = (from_pos + to_pos) * 0.5
 	var dist: float = from_pos.distance_to(to_pos)
 	var bar := MeshInstance3D.new()
+	bar.name = "WeightDeltaBar"
 	var box := BoxMesh.new()
-	box.size = Vector3(0.05, 0.05, maxf(dist, 0.05))
+	box.size = Vector3(0.08, 0.08, maxf(dist, 0.06))
 	bar.mesh = box
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.92, 0.55, 0.1, 0.72)
+	mat.albedo_color = Color(0.96, 0.62, 0.12, 0.88)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.emission_enabled = true
+	mat.emission = Color(0.95, 0.5, 0.08)
+	mat.emission_energy = 0.75
 	bar.material_override = mat
 	orient_bar_safe(bar, mid, to_pos)
 	var tick := MeshInstance3D.new()
+	tick.name = "WeightDeltaGhost"
 	var tick_mesh := SphereMesh.new()
-	tick_mesh.radius = 0.07
-	tick_mesh.height = 0.14
+	tick_mesh.radius = 0.16
+	tick_mesh.height = 0.32
 	tick.mesh = tick_mesh
 	tick.position = from_pos
 	var tick_mat := StandardMaterial3D.new()
-	tick_mat.albedo_color = Color(0.75, 0.45, 0.08, 0.55)
+	tick_mat.albedo_color = Color(0.98, 0.72, 0.18, 0.55)
 	tick_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	tick_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tick_mat.emission_enabled = true
+	tick_mat.emission = Color(0.92, 0.55, 0.1)
+	tick_mat.emission_energy = 0.9
 	tick.material_override = tick_mat
-	return [bar, tick]
+	var tick_core := MeshInstance3D.new()
+	tick_core.name = "WeightDeltaGhostCore"
+	var core_mesh := SphereMesh.new()
+	core_mesh.radius = 0.07
+	core_mesh.height = 0.14
+	tick_core.mesh = core_mesh
+	tick_core.position = from_pos
+	var core_mat := StandardMaterial3D.new()
+	core_mat.albedo_color = Color(1.0, 0.82, 0.28, 0.92)
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tick_core.material_override = core_mat
+	return [bar, tick, tick_core]
 
 
 static func make_tension_bar(from_pos: Vector3, ghost_to: Vector3) -> Array:
