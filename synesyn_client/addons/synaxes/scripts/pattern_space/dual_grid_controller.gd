@@ -46,17 +46,14 @@ static func closure_map_spread(closure_id: String, index: int) -> Vector3:
 
 
 static func quarantine_rim_position(slot: int, total: int = 1) -> Vector3:
-	## Compact upper-right / perimeter arc inside the default Overton frustum.
-	## World depth stays near 0 so nebulae remain visible at Z≈0.22 dolly.
+	## Outer quarantine shelf — clear of the synthesis cluster (SPAN_H≈2.7 + spread)
+	## but still inside the default camera frustum. Stacked vertically on the +X rim.
 	var count: int = maxi(total, 1)
-	var t: float = float(slot) / float(count)
-	var angle: float = -0.45 + t * 1.05  # short arc favoring +X / upper-right
-	var radius: float = 2.35 + float(slot % 3) * 0.18
-	return Vector3(
-		cos(angle) * radius,
-		1.05 + float(slot % 2) * 0.35 + t * 0.2,
-		sin(angle) * radius * 0.12
-	)
+	var t: float = float(slot) / float(maxi(count - 1, 1)) if count > 1 else 0.0
+	var rim_x: float = 4.55 + float(slot % 2) * 0.35
+	var rim_y: float = -0.55 + t * 2.6 + float(slot % 3) * 0.12
+	var rim_z: float = 0.18 + float(slot % 2) * 0.08
+	return Vector3(rim_x, rim_y, rim_z)
 
 
 static func fallback_pattern_xyz(closure_id: String, index: int) -> Vector3:

@@ -84,9 +84,12 @@ signal projection_changed(h_axis: String, v_axis: String, preset: String)
 @onready var _component_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/ComponentBreakdown
 @onready var _rules_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/RuleReasons
 @onready var _magnitude_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow/MagnitudeSlider
+@onready var _magnitude_readout: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow/MagnitudeReadout
 @onready var _rationale_edit: TextEdit = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/RationaleEdit
 @onready var _override_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow/OverrideButton
 @onready var _revert_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow/RevertButton
+@onready var _quarantine_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/QuarantineRow/QuarantineButton
+@onready var _release_quarantine_button: Button = $SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/QuarantineRow/ReleaseQuarantineButton
 
 var hub: Object = null
 var actor_id: String = "local_user"
@@ -162,6 +165,13 @@ func _bind_inspector_controls() -> void:
 		_override_button.pressed.connect(_on_override_pressed)
 	if _revert_button:
 		_revert_button.pressed.connect(_on_revert_pressed)
+	if _quarantine_button:
+		_quarantine_button.pressed.connect(_on_quarantine_pressed)
+	if _release_quarantine_button:
+		_release_quarantine_button.pressed.connect(_on_release_quarantine_pressed)
+	if _magnitude_slider:
+		_magnitude_slider.value_changed.connect(_on_magnitude_slider_changed)
+		_refresh_magnitude_readout(float(_magnitude_slider.value), 0.0)
 	if _z_slider:
 		_z_slider.value = _rig.z_scale
 		_z_slider.value_changed.connect(_on_z_slider_changed)
@@ -203,6 +213,8 @@ func _init_nordic_chrome() -> void:
 
 func _on_hud_drawer_toggled(is_open: bool) -> void:
 	_apply_inspector_visibility(is_open)
+	_layout_overlay_poles(is_open)
+	_refresh_axis_labels()
 
 func _apply_inspector_visibility(is_open: bool) -> void:
 	## Floating frosted card — never shrinks the full-bleed viewport.
@@ -221,7 +233,14 @@ func _ensure_override_above_fold() -> void:
 	if vbox == null or overton_node == null:
 		return
 	var insert_at: int = overton_node.get_index() + 1
-	for child_name in ["SelectionTitle", "ComponentBreakdown", "RuleReasons", "RationaleEdit", "OverrideRow"]:
+	for child_name in [
+		"SelectionTitle",
+		"ComponentBreakdown",
+		"RuleReasons",
+		"RationaleEdit",
+		"OverrideRow",
+		"QuarantineRow",
+	]:
 		var child_node: Node = vbox.get_node_or_null(child_name)
 		if child_node:
 			vbox.move_child(child_node, insert_at)
@@ -407,7 +426,11 @@ func _refresh_axis_labels() -> void:
 		_pole_top.text = str(poles.get("v_top", ""))
 	if _pole_bottom:
 		_pole_bottom.text = str(poles.get("v_bottom", ""))
-	SandboxVisualsScript.sync_reference_axis_labels(_world_root, poles)
+	var drawer_open: bool = false
+	if _hud:
+		drawer_open = bool(_hud.get("drawer_open"))
+	SandboxVisualsScript.sync_reference_axis_labels(_world_root, poles, drawer_open)
+	_layout_overlay_poles(drawer_open)
 	var anchor_raw: String = str(_overton.get("anchor_id", "")).strip_edges()
 	var anchor_meta: Dictionary = _meta_by_id.get(anchor_raw, {}) if typeof(_meta_by_id.get(anchor_raw, {})) == TYPE_DICTIONARY else {}
 	var anchor_label: String = "(none)"
@@ -848,6 +871,11 @@ func _update_inspector(weight: Variant) -> void:
 			_override_button.disabled = true
 		if _revert_button:
 			_revert_button.disabled = true
+		if _quarantine_button:
+			_quarantine_button.disabled = true
+		if _release_quarantine_button:
+			_release_quarantine_button.disabled = true
+		_refresh_magnitude_readout(0.5, 0.0)
 		if _rationale_edit:
 			_rationale_edit.placeholder_text = "Human ascription rationale (required)"
 			_rationale_edit.text = ""
@@ -899,18 +927,48 @@ func _update_inspector(weight: Variant) -> void:
 				])
 			_rules_label.text = "\n".join(lines)
 	var can_override: bool = bool(w.get("can_override", false))
+	var target_m: float = float(effective.get("magnitude", provisional.get("magnitude", 0.0)))
+	var provisional_m: float = float(provisional.get("magnitude", 0.0))
 	if _magnitude_slider:
 		_magnitude_slider.editable = can_override
-		_magnitude_slider.value = float(effective.get("magnitude", provisional.get("magnitude", 0.0)))
+		_magnitude_slider.set_value_no_signal(target_m)
+	_refresh_magnitude_readout(target_m, target_m - provisional_m)
 	if _override_button:
 		_override_button.disabled = not can_override
 	if _revert_button:
 		_revert_button.disabled = not (can_override and bool(effective.get("has_human_override", false)))
+	if _quarantine_button:
+		_quarantine_button.disabled = not bool(w.get("can_quarantine", false))
+	if _release_quarantine_button:
+		_release_quarantine_button.disabled = not bool(w.get("can_release_quarantine", false))
 	if _rationale_edit:
 		if can_override:
 			_rationale_edit.placeholder_text = "Human ascription rationale (required)"
+		elif bool(w.get("is_human_quarantined", false)):
+			_rationale_edit.placeholder_text = "Quarantined: restore to return to the active canvas."
 		else:
 			_rationale_edit.placeholder_text = "Hard-excluded: weight override disabled (change provenance/policy)."
+
+func _on_magnitude_slider_changed(value: float) -> void:
+	var provisional_m: float = 0.0
+	if not _selected_closure_id.is_empty():
+		var weight: Dictionary = get_weight(_selected_closure_id)
+		var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
+		provisional_m = float(provisional.get("magnitude", 0.0))
+	_refresh_magnitude_readout(value, value - provisional_m)
+
+
+func _refresh_magnitude_readout(magnitude: float, delta: float = 0.0) -> void:
+	if _magnitude_readout:
+		_magnitude_readout.text = SandboxVisualsScript.format_magnitude_readout(magnitude, delta)
+
+
+func _layout_overlay_poles(drawer_open: bool) -> void:
+	var span: float = 340.0
+	if _hud and _hud.has_method("get_inspector_span"):
+		span = float(_hud.call("get_inspector_span"))
+	SandboxVisualsScript.layout_overlay_poles(_pole_top, _pole_right, drawer_open, span)
+
 
 func _on_override_pressed() -> void:
 	if _selected_closure_id.is_empty():
@@ -931,8 +989,55 @@ func _on_override_pressed() -> void:
 		return
 	var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
 	var magnitude: float = float(_magnitude_slider.value) if _magnitude_slider else float(provisional.get("magnitude", 0.0))
-	var payload: Dictionary = WeightVectorEngineScript.build_override_payload(magnitude, provisional, "human_override")
-	await _commit_ascription(_selected_closure_id, payload, rationale)
+	var payload: Dictionary = WeightVectorEngineScript.build_override_payload(
+		magnitude, provisional, WeightVectorEngineScript.MODE_HUMAN_OVERRIDE
+	)
+	await _commit_ascription(
+		_selected_closure_id,
+		WeightVectorEngineScript.KIND_WEIGHT_OVERRIDE,
+		payload,
+		rationale
+	)
+
+func _on_quarantine_pressed() -> void:
+	if _selected_closure_id.is_empty():
+		return
+	var weight: Dictionary = get_weight(_selected_closure_id)
+	if not bool(weight.get("can_quarantine", false)):
+		if _status_label:
+			_status_label.text = "Only admissible closures can be manually quarantined."
+		return
+	var rationale: String = String(_rationale_edit.text).strip_edges() if _rationale_edit else ""
+	if rationale.is_empty():
+		if _status_label:
+			_status_label.text = "Rationale is required to quarantine."
+		return
+	await _commit_ascription(
+		_selected_closure_id,
+		WeightVectorEngineScript.KIND_QUARANTINE,
+		WeightVectorEngineScript.build_quarantine_payload(WeightVectorEngineScript.MODE_HUMAN_QUARANTINE),
+		rationale
+	)
+
+
+func _on_release_quarantine_pressed() -> void:
+	if _selected_closure_id.is_empty():
+		return
+	var weight: Dictionary = get_weight(_selected_closure_id)
+	if not bool(weight.get("can_release_quarantine", false)):
+		if _status_label:
+			_status_label.text = "Only human-quarantined closures can be restored."
+		return
+	var rationale: String = String(_rationale_edit.text).strip_edges() if _rationale_edit else ""
+	if rationale.is_empty():
+		rationale = "Restore from human quarantine."
+	await _commit_ascription(
+		_selected_closure_id,
+		WeightVectorEngineScript.KIND_QUARANTINE,
+		WeightVectorEngineScript.build_quarantine_payload(WeightVectorEngineScript.MODE_RELEASE_QUARANTINE),
+		rationale
+	)
+
 
 func _on_revert_pressed() -> void:
 	if _selected_closure_id.is_empty():
@@ -944,14 +1049,24 @@ func _on_revert_pressed() -> void:
 	var payload: Dictionary = WeightVectorEngineScript.build_override_payload(
 		float(provisional.get("magnitude", 0.0)),
 		provisional,
-		"release_to_provisional"
+		WeightVectorEngineScript.MODE_RELEASE_PROVISIONAL
 	)
 	var rationale: String = "Release human override; restore provisional Weight."
-	await _commit_ascription(_selected_closure_id, payload, rationale)
+	await _commit_ascription(
+		_selected_closure_id,
+		WeightVectorEngineScript.KIND_WEIGHT_OVERRIDE,
+		payload,
+		rationale
+	)
 
-func _commit_ascription(closure_id: String, payload: Dictionary, rationale: String) -> void:
+func _commit_ascription(
+	closure_id: String,
+	kind: String,
+	payload: Dictionary,
+	rationale: String
+) -> void:
 	var body := {
-		"kind": "weight_override",
+		"kind": kind,
 		"by": {"kind": "person", "id": actor_id, "label": actor_label},
 		"payload": payload,
 		"rationale": rationale,
@@ -971,7 +1086,7 @@ func _commit_ascription(closure_id: String, payload: Dictionary, rationale: Stri
 	# Offline / fixture mode: append locally.
 	var local_record := {
 		"ascription_id": "asc_local_%d" % Time.get_unix_time_from_system(),
-		"kind": "weight_override",
+		"kind": kind,
 		"by": body["by"],
 		"payload": payload,
 		"rationale": rationale,
@@ -982,7 +1097,10 @@ func _commit_ascription(closure_id: String, payload: Dictionary, rationale: Stri
 	_ascriptions_by_id[closure_id] = existing
 	var signals: Dictionary = _signals_by_id.get(closure_id, {}) if typeof(_signals_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
 	var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(existing)
-	_weights_by_id[closure_id] = WeightVectorEngineScript.compute_from_signals(signals, {}, active)
+	var quarantined: bool = WeightVectorEngineScript.is_human_quarantined_from_ascriptions(existing)
+	_weights_by_id[closure_id] = WeightVectorEngineScript.compute_from_signals(
+		signals, {}, active, quarantined
+	)
 	_rebuild_visuals()
 	select_closure(closure_id)
 	override_committed.emit(closure_id, local_record)

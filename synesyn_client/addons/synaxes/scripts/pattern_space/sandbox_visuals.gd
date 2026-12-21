@@ -193,6 +193,7 @@ static func make_closure_node(
 	var label_name: String = String(display_name).strip_edges()
 	if label_name.is_empty():
 		label_name = closure_id
+	label_name = truncate_canvas_title(label_name, 34)
 
 	var body := MeshInstance3D.new()
 	body.name = "Body"
@@ -243,10 +244,11 @@ static func make_closure_node(
 	SynAxesThemeScript.style_label3d_ink(label, true)
 	if dimmed:
 		label.modulate.a = 0.72
-	# Stagger labels when several singulars land nearby.
-	var label_lift: float = sphere.radius + 0.55 + float(label_slot % 5) * 0.22
-	var label_x: float = float((label_slot % 3) - 1) * 0.35
-	label.position = Vector3(label_x, label_lift, 0.0)
+	# Fan labels outward so dense clusters stay legible (title + M on separate lines).
+	var label_lift: float = sphere.radius + 0.62 + float(label_slot % 6) * 0.38
+	var label_x: float = float((label_slot % 5) - 2) * 0.55
+	var label_z: float = float((label_slot % 4) - 1.5) * 0.18
+	label.position = Vector3(label_x, label_lift, label_z)
 	root.add_child(label)
 
 	# Subtle drop line to the architectural floor grid.
@@ -333,14 +335,15 @@ static func make_quarantine_node(
 	var readable: String = String(display_name).strip_edges()
 	if readable.is_empty():
 		readable = closure_id
-	label.text = "EXCLUDED · %s" % readable
+	readable = truncate_canvas_title(readable, 28)
+	label.text = "EXCLUDED\n%s" % readable
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = Vector3(0.0, 1.45, 0.0)
+	label.position = Vector3(0.55, 1.55, 0.0)
 	label.modulate = SynAxesThemeScript.color_quarantine()
 	label.outline_modulate = Color(1, 1, 1, 0.9)
 	label.outline_size = 10
-	label.font_size = 28
+	label.font_size = 26
 	root.add_child(label)
 	var pick := StaticBody3D.new()
 	pick.name = "PickBody"
@@ -481,21 +484,66 @@ static func ensure_reference_axes(world_root: Node3D) -> void:
 		_add_axis_bar(axes, Vector3(14.0, 0.012, 0.02), Vector3.ZERO, tick)
 		_add_axis_bar(axes, Vector3(0.02, 7.0, 0.02), Vector3(0.0, 3.5, 0.0), tick)
 		_add_axis_bar(axes, Vector3(0.02, 0.012, 14.0), Vector3.ZERO, tick)
-		_add_pole_label(axes, "PoleHLeft", "← Past", Vector3(-6.2, 0.15, 0.0))
-		_add_pole_label(axes, "PoleHRight", "Future →", Vector3(6.2, 0.15, 0.0))
-		_add_pole_label(axes, "PoleVTop", "Ọ̀run · DISTAL", Vector3(0.0, 6.2, 0.0))
-		_add_pole_label(axes, "PoleVBottom", "Ayé · DEEP", Vector3(0.0, -0.2, 0.0))
+		# Keep 3D poles inside the unobstructed canvas (below toolbar / clear of rim).
+		_add_pole_label(axes, "PoleHLeft", "Past", Vector3(-5.4, 0.15, 0.0))
+		_add_pole_label(axes, "PoleHRight", "Future", Vector3(5.4, 0.15, 0.0))
+		_add_pole_label(axes, "PoleVTop", "Distal", Vector3(0.0, 4.55, 0.0))
+		_add_pole_label(axes, "PoleVBottom", "Deep", Vector3(0.0, -0.2, 0.0))
 
 
-static func sync_reference_axis_labels(world_root: Node3D, poles: Dictionary) -> void:
+static func sync_reference_axis_labels(
+	world_root: Node3D,
+	poles: Dictionary,
+	drawer_open: bool = false
+) -> void:
 	## Keep 3D floor poles in sync with the active H/V projection pair.
 	if world_root == null or not world_root.has_node("ReferenceAxes"):
 		return
 	var axes: Node3D = world_root.get_node("ReferenceAxes") as Node3D
-	_set_named_pole(axes, "PoleHLeft", str(poles.get("h_left", "← Past")))
-	_set_named_pole(axes, "PoleHRight", str(poles.get("h_right", "Future →")))
-	_set_named_pole(axes, "PoleVTop", str(poles.get("v_top", "DISTAL")))
-	_set_named_pole(axes, "PoleVBottom", str(poles.get("v_bottom", "DEEP")))
+	_set_named_pole(axes, "PoleHLeft", str(poles.get("h_left", "Past")))
+	_set_named_pole(axes, "PoleHRight", str(poles.get("h_right", "Future")))
+	_set_named_pole(axes, "PoleVTop", str(poles.get("v_top", "Distal")))
+	_set_named_pole(axes, "PoleVBottom", str(poles.get("v_bottom", "Deep")))
+	# Pull the right pole inward when the Inspector covers the far edge.
+	var right_label: Label3D = axes.get_node_or_null("PoleHRight") as Label3D
+	if right_label:
+		right_label.position = Vector3(3.35 if drawer_open else 5.4, 0.15, 0.0)
+	var top_label: Label3D = axes.get_node_or_null("PoleVTop") as Label3D
+	if top_label:
+		top_label.position = Vector3(0.0, 4.55, 0.0)
+
+
+static func truncate_canvas_title(text: String, max_chars: int = 34) -> String:
+	var trimmed: String = String(text).strip_edges()
+	if trimmed.length() <= max_chars:
+		return trimmed
+	if max_chars <= 1:
+		return "…"
+	return trimmed.substr(0, maxi(max_chars - 1, 1)) + "…"
+
+
+static func format_magnitude_readout(magnitude: float, delta: float = 0.0) -> String:
+	if absf(delta) > 0.009:
+		return "M %.2f\nΔ%+.2f" % [magnitude, delta]
+	return "M %.2f" % magnitude
+
+
+static func layout_overlay_poles(
+	pole_top: Label,
+	pole_right: Label,
+	drawer_open: bool,
+	inspector_span: float = 340.0
+) -> void:
+	## 2D pole captions stay below the toolbar and clear of an open Inspector.
+	if pole_top:
+		pole_top.offset_top = 88.0
+		pole_top.offset_bottom = 110.0
+	if pole_right:
+		var right_pad: float = 24.0
+		if drawer_open:
+			right_pad = maxf(inspector_span, 340.0) + 36.0
+		pole_right.offset_right = -right_pad
+		pole_right.offset_left = -right_pad - 120.0
 
 
 static func _set_named_pole(axes: Node3D, node_name: String, text: String) -> void:

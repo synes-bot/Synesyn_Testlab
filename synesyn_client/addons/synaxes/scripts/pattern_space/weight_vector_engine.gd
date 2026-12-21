@@ -33,10 +33,19 @@ static func default_policy() -> Dictionary:
 	}
 
 
+const KIND_WEIGHT_OVERRIDE := "weight_override"
+const KIND_QUARANTINE := "quarantine"
+const MODE_HUMAN_OVERRIDE := "human_override"
+const MODE_RELEASE_PROVISIONAL := "release_to_provisional"
+const MODE_HUMAN_QUARANTINE := "human_quarantine"
+const MODE_RELEASE_QUARANTINE := "release_from_quarantine"
+
+
 static func compute_from_signals(
 	signals: Dictionary,
 	policy: Dictionary = {},
-	active_ascription: Dictionary = {}
+	active_ascription: Dictionary = {},
+	human_quarantined: bool = false
 ) -> Dictionary:
 	var profile: Dictionary = default_policy()
 	if not policy.is_empty():
@@ -50,7 +59,9 @@ static func compute_from_signals(
 	var w_p: float = _compute_provenance(provenance)
 	var adm: Dictionary = _compute_admissibility(admissibility)
 	var w_a: float = float(adm.get("w_a", 0.0))
-	var synthesis_eligible: bool = bool(adm.get("synthesis_eligible", false))
+	var policy_eligible: bool = bool(adm.get("synthesis_eligible", false))
+	## Human quarantine parks an otherwise admissible closure out of synthesis.
+	var synthesis_eligible: bool = policy_eligible and not human_quarantined
 	var w_r: float = _compute_relational(relational, float(profile.get("relational_alpha", DEFAULT_ALPHA)))
 
 	var components := {
@@ -94,7 +105,9 @@ static func compute_from_signals(
 		"pole": _pole_label(m_prov),
 	}
 
-	var effective: Dictionary = _apply_ascription(provisional, active_ascription, synthesis_eligible)
+	var effective: Dictionary = _apply_ascription(
+		provisional, active_ascription, synthesis_eligible, human_quarantined, policy_eligible
+	)
 	var visual_state: String = VISUAL_PROVISIONAL
 	if not synthesis_eligible:
 		visual_state = VISUAL_HARD_EXCLUDED
@@ -111,6 +124,10 @@ static func compute_from_signals(
 		"excluded_sources": admissibility.get("excluded_sources", []) if typeof(admissibility.get("excluded_sources", [])) == TYPE_ARRAY else [],
 		"ascription_summary": signals.get("ascription_summary", {}) if typeof(signals.get("ascription_summary", {})) == TYPE_DICTIONARY else {},
 		"can_override": synthesis_eligible,
+		"policy_eligible": policy_eligible,
+		"is_human_quarantined": human_quarantined and policy_eligible,
+		"can_quarantine": policy_eligible and not human_quarantined,
+		"can_release_quarantine": human_quarantined and policy_eligible,
 	}
 
 
@@ -123,14 +140,14 @@ static func active_weight_override_from_ascriptions(ascriptions: Array) -> Dicti
 		if typeof(item_any) != TYPE_DICTIONARY:
 			continue
 		var item: Dictionary = item_any
-		if str(item.get("kind", "")).strip_edges() != "weight_override":
+		if str(item.get("kind", "")).strip_edges() != KIND_WEIGHT_OVERRIDE:
 			continue
 		var by: Dictionary = item.get("by", {}) if typeof(item.get("by", {})) == TYPE_DICTIONARY else {}
 		if str(by.get("kind", "")).strip_edges() != "person":
 			continue
 		var payload: Dictionary = item.get("payload", {}) if typeof(item.get("payload", {})) == TYPE_DICTIONARY else {}
 		var mode: String = str(payload.get("mode", "")).strip_edges()
-		if mode == "release_to_provisional":
+		if mode == MODE_RELEASE_PROVISIONAL:
 			active = {}
 			continue
 		active = {
@@ -139,16 +156,39 @@ static func active_weight_override_from_ascriptions(ascriptions: Array) -> Dicti
 			"rationale": str(item.get("rationale", "")),
 			"created_at": str(item.get("created_at", "")),
 			"payload": payload,
-			"mode": mode if not mode.is_empty() else "human_override",
+			"mode": mode if not mode.is_empty() else MODE_HUMAN_OVERRIDE,
 			"effective_magnitude": float(payload.get("effective_magnitude", payload.get("magnitude", 0.0))),
 		}
 	return active
 
 
+static func is_human_quarantined_from_ascriptions(ascriptions: Array) -> bool:
+	## Latest person quarantine ascription wins; release clears the park.
+	if ascriptions.is_empty():
+		return false
+	var parked := false
+	for item_any in ascriptions:
+		if typeof(item_any) != TYPE_DICTIONARY:
+			continue
+		var item: Dictionary = item_any
+		if str(item.get("kind", "")).strip_edges() != KIND_QUARANTINE:
+			continue
+		var by: Dictionary = item.get("by", {}) if typeof(item.get("by", {})) == TYPE_DICTIONARY else {}
+		if str(by.get("kind", "")).strip_edges() != "person":
+			continue
+		var payload: Dictionary = item.get("payload", {}) if typeof(item.get("payload", {})) == TYPE_DICTIONARY else {}
+		var mode: String = str(payload.get("mode", MODE_HUMAN_QUARANTINE)).strip_edges()
+		if mode == MODE_RELEASE_QUARANTINE:
+			parked = false
+		else:
+			parked = true
+	return parked
+
+
 static func build_override_payload(
 	effective_magnitude: float,
 	provisional: Dictionary,
-	mode: String = "human_override"
+	mode: String = MODE_HUMAN_OVERRIDE
 ) -> Dictionary:
 	return {
 		"effective_magnitude": clampf(effective_magnitude, 0.0, 1.0),
@@ -160,6 +200,10 @@ static func build_override_payload(
 			"policy_id": str(provisional.get("policy_id", POLICY_ID)),
 		},
 	}
+
+
+static func build_quarantine_payload(mode: String = MODE_HUMAN_QUARANTINE) -> Dictionary:
+	return {"mode": mode}
 
 
 static func _compute_provenance(provenance: Dictionary) -> float:
@@ -239,10 +283,15 @@ static func _direction(components: Dictionary) -> Dictionary:
 static func _apply_ascription(
 	provisional: Dictionary,
 	active_ascription: Dictionary,
-	synthesis_eligible: bool
+	synthesis_eligible: bool,
+	human_quarantined: bool = false,
+	policy_eligible: bool = true
 ) -> Dictionary:
 	var m_prov: float = float(provisional.get("magnitude", 0.0))
 	if not synthesis_eligible:
+		var reason: String = "hard_excluded_adr_0016"
+		if human_quarantined and policy_eligible:
+			reason = "human_quarantine"
 		return {
 			"magnitude": 0.0,
 			"has_human_override": false,
@@ -250,7 +299,7 @@ static func _apply_ascription(
 			"ascription_id": "",
 			"mode": "",
 			"pole": _pole_label(0.0),
-			"rejected_reason": "hard_excluded_adr_0016",
+			"rejected_reason": reason,
 		}
 	if active_ascription.is_empty():
 		return {

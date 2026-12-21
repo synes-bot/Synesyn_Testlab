@@ -146,11 +146,19 @@ func _test_hud_layout_offsets() -> bool:
 	if inset.visible or filter_pop.visible:
 		host.queue_free()
 		return false
-	# Closed: status visible at top-right; Overton left-aligned.
+	# Closed: status visible at top-right; Overton left-aligned; top bar clears status chip.
 	if not status.visible:
 		host.queue_free()
 		return false
 	if absf(status.offset_right + 16.0) > 0.5:
+		host.queue_free()
+		return false
+	# Hidden inset still lays out with status reserve (16 + 280).
+	if absf(inset.offset_right + 296.0) > 0.5:
+		host.queue_free()
+		return false
+	var top_closed: PanelContainer = host.find_child("TopPill", true, false) as PanelContainer
+	if top_closed == null or top_closed.offset_right > (1440.0 - 296.0 - 8.0) + 0.5:
 		host.queue_free()
 		return false
 	if absf(bottom.offset_left - 16.0) > 0.5 or absf(bottom.anchor_left) > 0.001:

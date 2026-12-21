@@ -257,9 +257,9 @@ anchor_left = 1.0
 anchor_top = 0.5
 anchor_right = 1.0
 anchor_bottom = 0.5
-offset_left = -120.0
+offset_left = -140.0
 offset_top = -12.0
-offset_right = -18.0
+offset_right = -24.0
 offset_bottom = 12.0
 grow_horizontal = 0
 grow_vertical = 2
@@ -275,9 +275,9 @@ anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -80.0
-offset_top = 56.0
+offset_top = 88.0
 offset_right = 80.0
-offset_bottom = 78.0
+offset_bottom = 110.0
 grow_horizontal = 2
 theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
 theme_override_font_sizes/font_size = 13
@@ -419,6 +419,13 @@ max_value = 1.0
 step = 0.01
 value = 0.5
 
+[node name="MagnitudeReadout" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow"]
+custom_minimum_size = Vector2(88, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "M 0.50"
+vertical_alignment = 1
+
 [node name="OverrideButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow"]
 layout_mode = 2
 disabled = true
@@ -428,3 +435,19 @@ text = "Override"
 layout_mode = 2
 disabled = true
 text = "Revert"
+
+[node name="QuarantineRow" type="HBoxContainer" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="QuarantineButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/QuarantineRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+text = "Quarantine"
+
+[node name="ReleaseQuarantineButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/QuarantineRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+text = "Restore"

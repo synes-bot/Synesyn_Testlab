@@ -130,10 +130,15 @@ func _test_frustum_spans_and_quarantine_rim() -> bool:
 	if AxisProjectionScript.SPAN_DEPTH > 1.0 or AxisProjectionScript.DEPTH_CLAMP > 0.6:
 		return false
 	var rim: Vector3 = DualGridControllerScript.quarantine_rim_position(0, 1)
-	# Must sit comfortably inside the default Overton frustum (not the old r≈7.8 ring).
-	if rim.length() > 3.6:
+	# Outer shelf: outside the synthesis cluster (SPAN_H≈2.7) but still in frustum.
+	if rim.x < AxisProjectionScript.SPAN_H + 1.2:
+		return false
+	if rim.length() > 7.0:
 		return false
 	if absf(rim.z) > 1.0:
+		return false
+	var rim_far: Vector3 = DualGridControllerScript.quarantine_rim_position(3, 4)
+	if rim_far.distance_to(rim) < 0.4:
 		return false
 	var extreme := {"t": 0.0, "y": 0.0, "z": 0.0, "w": 0.94, "w_provisional": 0.4, "override_delta": 0.54}
 	var proj: Dictionary = AxisProjectionScript.project(

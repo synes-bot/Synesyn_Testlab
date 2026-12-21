@@ -13,6 +13,9 @@ const SandboxVisualsScript = preload(
 const AxisProjectionScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/axis_projection.gd"
 )
+const DualGridControllerScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/dual_grid_controller.gd"
+)
 const WorkspaceBootstrapperScript = preload("res://scripts/workspace_bootstrapper.gd")
 const SynAxesThemeScript = preload("res://scripts/synaxes_theme.gd")
 
@@ -31,10 +34,13 @@ func _run() -> void:
 	failures += _expect(await _test_audit_toggles_stay_synced(), "audit lens toggles stay synced")
 	failures += _expect(_test_dimmed_label_keeps_true_magnitude(), "dimmed Label3D keeps true M")
 	failures += _expect(_test_quarantine_uses_readable_name(), "quarantine label uses short_display_name")
+	failures += _expect(_test_canvas_title_truncation(), "canvas titles truncate cleanly")
+	failures += _expect(_test_quarantine_rim_outside_cluster(), "quarantine rim outside cluster")
+	failures += _expect(await _test_manual_quarantine_offline(), "manual quarantine offline")
 	failures += _expect(_test_preserve_active_hub_workspace(), "cold bootstrap preserves active Hub workspace")
 	failures += _expect(await _test_rationale_clears_on_selection_change(), "RationaleEdit clears on selection change")
 	if failures == 0:
-		print("PASS: test_sandbox_e2e_regressions (%d checks)" % 10)
+		print("PASS: test_sandbox_e2e_regressions (%d checks)" % 13)
 		quit(0)
 	else:
 		printerr("FAIL: test_sandbox_e2e_regressions (%d failures)" % failures)
@@ -169,7 +175,7 @@ func _test_floor_poles_follow_projection() -> bool:
 		AxisProjectionScript.AXIS_W,
 		AxisProjectionScript.AXIS_Z
 	)
-	SandboxVisualsScript.sync_reference_axis_labels(world, poles)
+	SandboxVisualsScript.sync_reference_axis_labels(world, poles, false)
 	var axes: Node3D = world.get_node("ReferenceAxes") as Node3D
 	var left: Label3D = axes.get_node("PoleHLeft") as Label3D
 	var right: Label3D = axes.get_node("PoleHRight") as Label3D
@@ -180,7 +186,10 @@ func _test_floor_poles_follow_projection() -> bool:
 		and right.text == "Maximum"
 		and top.text == "Manifold"
 		and bottom.text == "Singular"
+		and top.position.y <= 4.8
 	)
+	SandboxVisualsScript.sync_reference_axis_labels(world, poles, true)
+	ok = ok and right.position.x < 4.0
 	world.queue_free()
 	return ok
 
@@ -249,6 +258,71 @@ func _test_dimmed_label_keeps_true_magnitude() -> bool:
 	var label: Label3D = node.get_node_or_null("Label") as Label3D
 	var ok: bool = label != null and label.text.find("M 0.85") >= 0 and label.text.find("M 0.38") < 0
 	node.free()
+	return ok
+
+
+func _test_canvas_title_truncation() -> bool:
+	var long_title: String = "Latent space as field of unrealised programs and more"
+	var short_title: String = SandboxVisualsScript.truncate_canvas_title(long_title, 34)
+	if short_title.length() > 34 or short_title.find("…") < 0:
+		return false
+	var node: Node3D = SandboxVisualsScript.make_closure_node(
+		"clo_long",
+		_weight_fixture(0.77),
+		Vector3.ZERO,
+		false,
+		0,
+		long_title
+	)
+	var label: Label3D = node.get_node_or_null("Label") as Label3D
+	var ok: bool = label != null and label.text.find("…") >= 0 and label.text.find("M 0.77") >= 0
+	node.free()
+	return ok
+
+
+func _test_quarantine_rim_outside_cluster() -> bool:
+	var rim: Vector3 = DualGridControllerScript.quarantine_rim_position(0, 2)
+	return rim.x > AxisProjectionScript.SPAN_H + 1.2 and absf(rim.z) < 1.0
+
+
+func _test_manual_quarantine_offline() -> bool:
+	var packed: PackedScene = load("res://addons/synaxes/scenes/weight_axis_sandbox.tscn") as PackedScene
+	if packed == null:
+		return false
+	var sandbox: Node = packed.instantiate()
+	root.add_child(sandbox)
+	await process_frame
+	await process_frame
+	var signals := {
+		"schema": "stfx.closure_signals.v1",
+		"closure_id": "clo_park_me",
+		"content_hash": "hash_park",
+		"provenance_signals": {
+			"chain_complete": true,
+			"human_committed": true,
+			"verified_source_hash_count": 1,
+			"resolved_source_ids": ["src_a"],
+			"missing_source_ids": [],
+		},
+		"admissibility_signals": {"verdict": "admissible", "excluded_sources": []},
+		"relational_signals": {"connected_closure_ids": ["clo_b"]},
+	}
+	await sandbox.apply_signal_fixtures([signals], {}, true, {})
+	sandbox.select_closure("clo_park_me")
+	await process_frame
+	var q_btn: Button = sandbox.get("_quarantine_button") as Button
+	var readout: Label = sandbox.get("_magnitude_readout") as Label
+	var ok: bool = q_btn != null and not q_btn.disabled and readout != null and readout.text.find("M ") >= 0
+	sandbox.set("hub", null)
+	if sandbox.get("_rationale_edit"):
+		sandbox.get("_rationale_edit").text = "Park for review."
+	await sandbox._on_quarantine_pressed()
+	await process_frame
+	var weight: Dictionary = sandbox.get_weight("clo_park_me")
+	ok = ok and str(weight.get("visual_state", "")) == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED
+	ok = ok and bool(weight.get("can_release_quarantine", false))
+	ok = ok and (not bool(weight.get("can_override", true)))
+	sandbox.queue_free()
 	return ok
 
 

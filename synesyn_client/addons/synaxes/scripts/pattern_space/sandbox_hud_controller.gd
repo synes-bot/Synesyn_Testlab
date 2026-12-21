@@ -16,6 +16,7 @@ const SandboxHubPopoverScript = preload(
 const INSPECTOR_WIDTH := 340.0
 const INSPECTOR_MARGIN := 16.0
 const INSET_CLEARANCE := 28.0
+const STATUS_RESERVE := 280.0
 const INSET_W := 320.0
 const INSET_H := 210.0
 
@@ -197,8 +198,9 @@ func get_inspector_span() -> float:
 
 
 func right_clearance(is_open: bool = drawer_open) -> float:
+	## Keep top bar clear of the Inspector (open) or the top-right status chip (closed).
 	if not is_open:
-		return INSPECTOR_MARGIN
+		return INSPECTOR_MARGIN + STATUS_RESERVE
 	return INSPECTOR_MARGIN + _inspector_span + INSET_CLEARANCE
 
 

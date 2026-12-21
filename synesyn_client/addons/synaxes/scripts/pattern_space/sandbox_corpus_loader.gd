@@ -97,7 +97,8 @@ func load_closure_ids(
 			continue
 		var listed: Dictionary = {"ok": true, "ascriptions": []}
 		if host.hub.has_method("stfx_store_list_ascriptions"):
-			listed = await host.hub.stfx_store_list_ascriptions(cid, "weight_override")
+			# Empty kind → weight_override + quarantine history for the sandbox.
+			listed = await host.hub.stfx_store_list_ascriptions(cid, "")
 		ascriptions_map[cid] = listed.get("ascriptions", []) if typeof(listed.get("ascriptions", [])) == TYPE_ARRAY else []
 	return await apply_signal_fixtures(signals_list, ascriptions_map, replace_all, listed_by_id)
 
@@ -131,7 +132,10 @@ func apply_signal_fixtures(
 		var ascriptions: Array = ascriptions_map.get(cid, []) if typeof(ascriptions_map.get(cid, [])) == TYPE_ARRAY else []
 		host._ascriptions_by_id[cid] = ascriptions
 		var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(ascriptions)
-		host._weights_by_id[cid] = WeightVectorEngineScript.compute_from_signals(signals, {}, active)
+		var quarantined: bool = WeightVectorEngineScript.is_human_quarantined_from_ascriptions(ascriptions)
+		host._weights_by_id[cid] = WeightVectorEngineScript.compute_from_signals(
+			signals, {}, active, quarantined
+		)
 		var listed_row: Dictionary = listed_by_id.get(cid, {}) if typeof(listed_by_id.get(cid, {})) == TYPE_DICTIONARY else {}
 		if not listed_row.is_empty():
 			host._listed_by_id[cid] = listed_row

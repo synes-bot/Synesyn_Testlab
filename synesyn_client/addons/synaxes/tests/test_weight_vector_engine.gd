@@ -28,9 +28,13 @@ func _run() -> void:
 		_test_unverified_gate_is_eligible(),
 		"unverified gate remains synthesis-eligible"
 	)
+	failures += _expect(
+		_test_human_quarantine_and_release(),
+		"human quarantine parks then restores"
+	)
 
 	if failures == 0:
-		print("PASS: test_weight_vector_engine (%d checks)" % 4)
+		print("PASS: test_weight_vector_engine (%d checks)" % 5)
 		quit(0)
 	else:
 		printerr("FAIL: test_weight_vector_engine (%d failures)" % failures)
@@ -187,5 +191,52 @@ func _test_unverified_gate_is_eligible() -> bool:
 	if absf(float(components.get("admissibility", 0.0)) - 0.5) > 0.0001:
 		return false
 	if float(provisional.get("magnitude", 0.0)) <= 0.0:
+		return false
+	return true
+
+
+func _test_human_quarantine_and_release() -> bool:
+	var ascriptions: Array = [{
+		"kind": WeightVectorEngineScript.KIND_QUARANTINE,
+		"ascription_id": "asc_q1",
+		"by": {"kind": "person", "id": "ayodele", "label": "Ayodele"},
+		"payload": {"mode": WeightVectorEngineScript.MODE_HUMAN_QUARANTINE},
+		"rationale": "Park for later.",
+		"created_at": "2026-12-21T13:00:00Z",
+	}]
+	if not WeightVectorEngineScript.is_human_quarantined_from_ascriptions(ascriptions):
+		return false
+	var parked: Dictionary = WeightVectorEngineScript.compute_from_signals(
+		_base_signals("admissible"),
+		{},
+		{},
+		true
+	)
+	if str(parked.get("visual_state", "")) != WeightVectorEngineScript.VISUAL_HARD_EXCLUDED:
+		return false
+	if bool(parked.get("can_override", true)):
+		return false
+	if not bool(parked.get("can_release_quarantine", false)):
+		return false
+	if str(parked.get("effective", {}).get("rejected_reason", "")) != "human_quarantine":
+		return false
+	# Policy-excluded cannot be restored via quarantine release flags.
+	var policy_ex: Dictionary = WeightVectorEngineScript.compute_from_signals(
+		_base_signals("excluded"),
+		{},
+		{},
+		false
+	)
+	if bool(policy_ex.get("can_release_quarantine", true)):
+		return false
+	ascriptions.append({
+		"kind": WeightVectorEngineScript.KIND_QUARANTINE,
+		"ascription_id": "asc_q2",
+		"by": {"kind": "person", "id": "ayodele"},
+		"payload": {"mode": WeightVectorEngineScript.MODE_RELEASE_QUARANTINE},
+		"rationale": "Restore.",
+		"created_at": "2026-12-21T13:05:00Z",
+	})
+	if WeightVectorEngineScript.is_human_quarantined_from_ascriptions(ascriptions):
 		return false
 	return true
