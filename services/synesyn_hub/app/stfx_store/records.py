@@ -38,6 +38,10 @@ def make_context_pack_id(trace_id: str) -> str:
 	return f"ctx_{trace_id.removeprefix('ret_')}"
 
 
+def make_ascription_id(kind: str = "ascription") -> str:
+	return f"asc_{int(time.time())}_{short_hash(f'{kind}:{uuid.uuid4().hex}', 8)}"
+
+
 def tokenize(text: str) -> list[str]:
 	terms = re.findall(r"[a-z0-9][a-z0-9_\-]{1,}", str(text or "").lower())
 	stop = {

@@ -81,6 +81,7 @@
   - [x] `stfx_store/sources/`
   - [x] `stfx_store/memories/`
   - [x] `stfx_store/closures/`
+  - [x] `stfx_store/ascriptions/` (ADR 0034 Lever 2)
   - [x] `stfx_store/artifacts/`
   - [x] `stfx_store/traces/`
   - [x] `stfx_store/indexes/`
@@ -120,6 +121,8 @@
   - [x] symbolic constraints
   - [x] human commit metadata
   - [x] provenance links
+- [x] (v1 Weight slice) Define `stfx.closure_signals.v1` derived read schema (ADR 0034 Lever 1)
+- [x] (v1 Weight slice) Define `stfx.ascription.v1` append-only override schema (ADR 0034 Lever 2)
 - [x] (v0) Define artifact record schema:
   - [x] produced output reference
   - [x] input trace/context pack links
@@ -231,6 +234,10 @@
   - [x] `POST /stfx-store/memories/commit`
   - [x] `GET /stfx-store/closures`
   - [x] `POST /stfx-store/closures/commit`
+  - [x] `GET /stfx-store/closures/{closure_id}/signals` (ADR 0034 Lever 1)
+  - [x] `POST /stfx-store/closures/signals/batch` (ADR 0034 Lever 1)
+  - [x] `GET /stfx-store/closures/{closure_id}/ascriptions` (ADR 0034 Lever 2)
+  - [x] `POST /stfx-store/closures/{closure_id}/ascriptions` (ADR 0034 Lever 2)
   - [x] `POST /stfx-store/validate`
   - [x] `POST /stfx-store/repair/report`
   - [x] `POST /stfx-store/migrations/stfx-memory/export`

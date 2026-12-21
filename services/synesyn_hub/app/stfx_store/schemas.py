@@ -13,8 +13,12 @@ CONTEXT_PACK_SCHEMA = "stfx.context_pack.v1"
 ARTIFACT_SCHEMA = "stfx.artifact.v1"
 MEMORY_SCHEMA = "stfx.memory.v1"
 CLOSURE_SCHEMA = "stfx.closure.v1"
+CLOSURE_SIGNALS_SCHEMA = "stfx.closure_signals.v1"
+ASCRIPTION_SCHEMA = "stfx.ascription.v1"
 INGEST_REPORT_SCHEMA = "stfx.ingest_report.v1"
 REPAIR_REPORT_SCHEMA = "stfx.repair_report.v1"
+
+ASCRIPTION_BY_KINDS = frozenset({"person", "model", "external"})
 
 
 def require_nonempty_str(value: Any, field: str) -> str:
@@ -117,6 +121,29 @@ def validate_closure_record(closure: Dict[str, Any]) -> None:
 	require_dict(closure.get("symbolic_constraints", {}), "symbolic_constraints")
 	require_dict(closure.get("human_commit", {}), "human_commit")
 	require_dict(closure.get("provenance", {}), "provenance")
+
+
+def validate_ascription_record(record: Dict[str, Any]) -> None:
+	"""Validate stfx.ascription.v1 envelope. payload is consumer-owned JSON."""
+	require_dict(record, "ascription")
+	if record.get("schema") != ASCRIPTION_SCHEMA:
+		raise ValueError(f"ascription schema must be {ASCRIPTION_SCHEMA}")
+	require_nonempty_str(record.get("ascription_id"), "ascription_id")
+	require_nonempty_str(record.get("target_closure_id"), "target_closure_id")
+	require_nonempty_str(record.get("target_content_hash"), "target_content_hash")
+	require_nonempty_str(record.get("kind"), "kind")
+	require_nonempty_str(record.get("rationale"), "rationale")
+	require_nonempty_str(record.get("created_at"), "created_at")
+	require_nonempty_str(record.get("content_hash"), "content_hash")
+	by = require_dict(record.get("by", {}), "by")
+	by_kind = require_nonempty_str(by.get("kind"), "by.kind")
+	if by_kind not in ASCRIPTION_BY_KINDS:
+		raise ValueError(f"by.kind must be one of {sorted(ASCRIPTION_BY_KINDS)}")
+	require_nonempty_str(by.get("id"), "by.id")
+	require_dict(record.get("payload", {}), "payload")
+	prev = record.get("prev_ascription_id")
+	if prev is not None and str(prev).strip() == "":
+		raise ValueError("prev_ascription_id must be null or a non-empty string")
 
 
 def validate_ingest_report(report: Dict[str, Any]) -> None:

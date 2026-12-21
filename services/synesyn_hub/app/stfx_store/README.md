@@ -19,6 +19,7 @@ stfx_store/
   sources/
   memories/
   closures/
+  ascriptions/
   artifacts/
   traces/
   ingest_reports/
@@ -27,6 +28,8 @@ stfx_store/
 ```
 
 `indexes/` is generated. It can be deleted and rebuilt from canonical records.
+`ascriptions/` holds append-only human/model override records pinned to a
+closure `content_hash` (never mutate `closures/*.json`).
 
 ## Current v0.1 Capabilities
 
@@ -68,6 +71,10 @@ Mounted under `/stfx-store`:
 - `GET /sources`
 - `GET /memories`
 - `GET /closures`
+- `GET /closures/{closure_id}/signals`
+- `POST /closures/signals/batch`
+- `GET /closures/{closure_id}/ascriptions`
+- `POST /closures/{closure_id}/ascriptions`
 - `GET /context-packs`
 - `POST /sources/ingest`
 - `POST /indexes/rebuild`

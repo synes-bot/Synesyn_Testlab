@@ -6,6 +6,8 @@ SynAxes is the **Synthesize** layer of the Synesyn stack: import material, disco
 
 **Status:** V1 complete (import → embed → discover → curate → commit). V2 is **Closure Map orientation + Proxistance** (ADR 0015) — not a physics spacetime canvas. Orientation tags and Coverage are implemented in code; a live-Hub manual QA pass for orientation tagging remains outstanding. Fuller Proxistance navigation UX remains later work.
 
+**Weight-axis slice (ADR 0033–0035):** `scripts/pattern_space/weight_vector_engine.gd` composes provisional Weight from STFX Store signals; `scenes/weight_axis_sandbox.tscn` is a clean 3D Pattern Space sandbox (Audit Lens + human ascription) wired to `/stfx-store` Levers 1 & 2.
+
 ---
 
 ## For Synesyn Tools users

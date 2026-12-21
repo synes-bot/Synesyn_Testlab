@@ -90,6 +90,17 @@ Product spike: `docs/product-requirements/PRD-SYNAXES-CLOSURE-MAP-ORIENTATION.md
 - [x] (client) Thin SynAxes import filter when Store `admissibility.enabled`.
 - [ ] (later) Optional ClosureRouter.audit() packaging when Open Closure ships with hub.
 
+## H2) Weight-axis thin vertical slice (ADR 0033–0035)
+Product: `docs/product-requirements/PRD-SYNAXES-CLOSURE-MAP-NAVIGATION.md`
+
+- [x] (hub) Lever 1 typed per-closure signals + structured `ADM_*` rule IDs.
+- [x] (hub) Lever 2 append-only `stfx.ascription.v1` weight overrides.
+- [x] (client) `HubSubstrateClient` signal/ascription wrappers.
+- [x] (client) `WeightVectorEngine` provisional vector + human override semantics.
+- [x] (client) Clean 3D Pattern Space Weight sandbox scene + Audit Lens.
+- [x] (tests) Hub pytest for signals/ascriptions; headless WeightVectorEngine invariants.
+- [ ] (later) Multiplane Z snaps, Window of Overton, cross-axis Proxistance (ADRs deferred).
+
 ## I) Navigable default path (PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH)
 Product plan: `docs/product-requirements/PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH.md`
 

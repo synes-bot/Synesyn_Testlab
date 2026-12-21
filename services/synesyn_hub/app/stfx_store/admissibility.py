@@ -66,36 +66,128 @@ def _source_facts(source: Dict[str, Any]) -> Dict[str, str]:
 	}
 
 
-def classify_source(source: Optional[Dict[str, Any]], cfg: Dict[str, Any]) -> Tuple[bool, str]:
-	"""Return (is_forbidden, reason). Missing/empty provenance may be uncertain."""
+# Stable rule IDs for typed per-closure signal reads (ADR-002 Lever 1).
+# classify_source() remains the authoritative boolean gate used by
+# gate_selected_candidates(); these IDs are a non-breaking companion.
+RULE_FORBIDDEN_PRODUCED_BY_PREFIX = "ADM_FORBIDDEN_PRODUCED_BY_PREFIX"
+RULE_FORBIDDEN_SOURCE_TYPE = "ADM_FORBIDDEN_SOURCE_TYPE"
+RULE_FORBIDDEN_AUTHORSHIP_KIND = "ADM_FORBIDDEN_AUTHORSHIP_KIND"
+RULE_UNCERTAIN_MISSING_SOURCE = "ADM_UNCERTAIN_MISSING_SOURCE"
+RULE_UNCERTAIN_EMPTY_PROVENANCE = "ADM_UNCERTAIN_EMPTY_PROVENANCE"
+
+RULE_CATEGORY_FORBIDDEN = "forbidden_provenance"
+RULE_CATEGORY_UNCERTAIN = "uncertain_provenance"
+
+
+def classify_source_structured(
+	source: Optional[Dict[str, Any]],
+	cfg: Dict[str, Any],
+	*,
+	source_id: str = "",
+) -> Dict[str, Any]:
+	"""Return a structured admissibility verdict for one source.
+
+	Shape:
+	  {
+	    "is_forbidden": bool,
+	    "rule_id": str | None,
+	    "rule_category": str | None,
+	    "matched_value": str,
+	    "reason": str,
+	    "source_id": str,
+	  }
+	"""
+	resolved_id = str(source_id or "").strip()
+	if source is not None:
+		facts_preview = _source_facts(source)
+		resolved_id = resolved_id or facts_preview["source_id"]
+
 	if source is None:
 		if bool(cfg.get("uncertain_exclude", True)):
-			return True, "uncertain provenance (source record missing)"
-		return False, ""
+			return {
+				"is_forbidden": True,
+				"rule_id": RULE_UNCERTAIN_MISSING_SOURCE,
+				"rule_category": RULE_CATEGORY_UNCERTAIN,
+				"matched_value": "",
+				"reason": "uncertain provenance (source record missing)",
+				"source_id": resolved_id,
+			}
+		return {
+			"is_forbidden": False,
+			"rule_id": None,
+			"rule_category": None,
+			"matched_value": "",
+			"reason": "",
+			"source_id": resolved_id,
+		}
+
 	facts = _source_facts(source)
 	produced_by = facts["produced_by"]
 	source_type = facts["source_type"]
 	authorship = facts["authorship_kind"]
+	resolved_id = resolved_id or facts["source_id"]
 
 	for prefix in cfg.get("forbidden_produced_by_prefixes", []) or []:
 		p = str(prefix).strip()
 		if p and produced_by.startswith(p):
-			return True, f"inadmissible provenance: produced_by starts with '{p}'"
+			return {
+				"is_forbidden": True,
+				"rule_id": RULE_FORBIDDEN_PRODUCED_BY_PREFIX,
+				"rule_category": RULE_CATEGORY_FORBIDDEN,
+				"matched_value": p,
+				"reason": f"inadmissible provenance: produced_by starts with '{p}'",
+				"source_id": resolved_id,
+			}
 
 	for st in cfg.get("forbidden_source_types", []) or []:
 		s = str(st).strip().lower()
 		if s and source_type == s:
-			return True, f"inadmissible provenance: source_type '{s}'"
+			return {
+				"is_forbidden": True,
+				"rule_id": RULE_FORBIDDEN_SOURCE_TYPE,
+				"rule_category": RULE_CATEGORY_FORBIDDEN,
+				"matched_value": s,
+				"reason": f"inadmissible provenance: source_type '{s}'",
+				"source_id": resolved_id,
+			}
 
 	for kind in cfg.get("forbidden_authorship_kinds", []) or []:
 		k = str(kind).strip().lower()
 		if k and authorship == k:
-			return True, f"inadmissible provenance: authorship_kind '{k}'"
+			return {
+				"is_forbidden": True,
+				"rule_id": RULE_FORBIDDEN_AUTHORSHIP_KIND,
+				"rule_category": RULE_CATEGORY_FORBIDDEN,
+				"matched_value": k,
+				"reason": f"inadmissible provenance: authorship_kind '{k}'",
+				"source_id": resolved_id,
+			}
 
 	if bool(cfg.get("uncertain_exclude", True)):
 		if not produced_by and not authorship and not source_type:
-			return True, "uncertain provenance (empty produced_by/source_type/authorship)"
-	return False, ""
+			return {
+				"is_forbidden": True,
+				"rule_id": RULE_UNCERTAIN_EMPTY_PROVENANCE,
+				"rule_category": RULE_CATEGORY_UNCERTAIN,
+				"matched_value": "",
+				"reason": "uncertain provenance (empty produced_by/source_type/authorship)",
+				"source_id": resolved_id,
+			}
+
+	return {
+		"is_forbidden": False,
+		"rule_id": None,
+		"rule_category": None,
+		"matched_value": "",
+		"reason": "",
+		"source_id": resolved_id,
+	}
+
+
+def classify_source(source: Optional[Dict[str, Any]], cfg: Dict[str, Any]) -> Tuple[bool, str]:
+	"""Return (is_forbidden, reason). Missing/empty provenance may be uncertain."""
+	verdict = classify_source_structured(source, cfg)
+	return bool(verdict["is_forbidden"]), str(verdict.get("reason", "") or "")
 
 
 def gate_selected_candidates(

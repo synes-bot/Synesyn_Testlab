@@ -15,6 +15,7 @@ class StfxStorePaths:
 		self.sources_dir = self.root / "sources"
 		self.memories_dir = self.root / "memories"
 		self.closures_dir = self.root / "closures"
+		self.ascriptions_dir = self.root / "ascriptions"
 		self.artifacts_dir = self.root / "artifacts"
 		self.traces_dir = self.root / "traces"
 		self.ingest_reports_dir = self.root / "ingest_reports"
@@ -30,6 +31,7 @@ class StfxStorePaths:
 			self.sources_dir,
 			self.memories_dir,
 			self.closures_dir,
+			self.ascriptions_dir,
 			self.artifacts_dir,
 			self.traces_dir,
 			self.ingest_reports_dir,
@@ -58,6 +60,12 @@ class StfxStorePaths:
 
 	def closure_path(self, closure_id: str) -> Path:
 		return self.closures_dir / f"{closure_id}.json"
+
+	def ascriptions_for_closure_dir(self, closure_id: str) -> Path:
+		return self.ascriptions_dir / closure_id
+
+	def ascription_path(self, closure_id: str, ascription_id: str) -> Path:
+		return self.ascriptions_for_closure_dir(closure_id) / f"{ascription_id}.json"
 
 	def index_path(self, name: str) -> Path:
 		return self.indexes_dir / name

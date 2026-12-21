@@ -70,6 +70,21 @@ class UpdateChunkSymbolicRequest(BaseModel):
 	repair_note: str = ""
 
 
+class ClosureSignalsBatchRequest(BaseModel):
+	closure_ids: list[str] = []
+	admissibility_override: Dict[str, Any] | None = None
+
+
+class CommitAscriptionRequest(BaseModel):
+	kind: str
+	by: Dict[str, Any] = {}
+	payload: Dict[str, Any] = {}
+	rationale: str
+	prev_ascription_id: str | None = None
+	ascription_id: str | None = None
+	created_at: str | None = None
+
+
 @router.get("/status")
 async def status(request: Request):
 	service = _get_service(request)
@@ -221,6 +236,63 @@ async def commit_closure(payload: CommitClosureRequest, request: Request):
 	service = _get_service(request)
 	try:
 		return service.commit_closure(payload.payload, payload.provenance)
+	except ValueError as exc:
+		raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/closures/signals/batch")
+async def get_closure_signals_batch(payload: ClosureSignalsBatchRequest, request: Request):
+	service = _get_service(request)
+	try:
+		return service.get_closure_signals_batch(
+			payload.closure_ids,
+			admissibility_override=payload.admissibility_override,
+		)
+	except ValueError as exc:
+		raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/closures/{closure_id}/signals")
+async def get_closure_signals(closure_id: str, request: Request):
+	service = _get_service(request)
+	try:
+		return service.get_closure_signals(closure_id)
+	except KeyError as exc:
+		raise HTTPException(status_code=404, detail=str(exc))
+	except ValueError as exc:
+		raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/closures/{closure_id}/ascriptions")
+async def list_ascriptions(closure_id: str, request: Request, kind: str | None = None):
+	service = _get_service(request)
+	try:
+		return service.list_ascriptions(closure_id, kind=kind)
+	except KeyError as exc:
+		raise HTTPException(status_code=404, detail=str(exc))
+	except ValueError as exc:
+		raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/closures/{closure_id}/ascriptions")
+async def commit_ascription(closure_id: str, payload: CommitAscriptionRequest, request: Request):
+	service = _get_service(request)
+	body: Dict[str, Any] = {
+		"kind": payload.kind,
+		"by": payload.by,
+		"payload": payload.payload,
+		"rationale": payload.rationale,
+	}
+	if payload.prev_ascription_id is not None:
+		body["prev_ascription_id"] = payload.prev_ascription_id
+	if payload.ascription_id:
+		body["ascription_id"] = payload.ascription_id
+	if payload.created_at:
+		body["created_at"] = payload.created_at
+	try:
+		return service.commit_ascription(closure_id, body)
+	except KeyError as exc:
+		raise HTTPException(status_code=404, detail=str(exc))
 	except ValueError as exc:
 		raise HTTPException(status_code=400, detail=str(exc))
 

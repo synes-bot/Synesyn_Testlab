@@ -315,6 +315,52 @@ func stfx_store_commit_closure(payload: Dictionary, provenance: Dictionary = {})
 	}
 	return await _post_json(base_url.rstrip("/") + "/stfx-store/closures/commit", body)
 
+func stfx_store_get_closure_signals(closure_id: String) -> Dictionary:
+	var cid := String(closure_id).strip_edges()
+	if cid.is_empty():
+		return {"ok": false, "error": "closure_id is required"}
+	return await _get_json(base_url.rstrip("/") + "/stfx-store/closures/" + cid + "/signals")
+
+func stfx_store_get_closure_signals_batch(
+	closure_ids: Array,
+	admissibility_override: Variant = null
+) -> Dictionary:
+	var ids: Array = []
+	for item in closure_ids:
+		var cid := String(item).strip_edges()
+		if not cid.is_empty():
+			ids.append(cid)
+	var body := {"closure_ids": ids}
+	if admissibility_override != null and typeof(admissibility_override) == TYPE_DICTIONARY:
+		body["admissibility_override"] = admissibility_override
+	return await _post_json(base_url.rstrip("/") + "/stfx-store/closures/signals/batch", body)
+
+func stfx_store_list_ascriptions(closure_id: String, kind: String = "") -> Dictionary:
+	var cid := String(closure_id).strip_edges()
+	if cid.is_empty():
+		return {"ok": false, "error": "closure_id is required"}
+	var url := base_url.rstrip("/") + "/stfx-store/closures/" + cid + "/ascriptions"
+	var kind_clean := String(kind).strip_edges()
+	if not kind_clean.is_empty():
+		url += "?kind=" + kind_clean.uri_encode()
+	return await _get_json(url)
+
+func stfx_store_post_ascription(closure_id: String, ascription: Dictionary) -> Dictionary:
+	var cid := String(closure_id).strip_edges()
+	if cid.is_empty():
+		return {"ok": false, "error": "closure_id is required"}
+	var body := {
+		"kind": String(ascription.get("kind", "")).strip_edges(),
+		"by": ascription.get("by", {}) if typeof(ascription.get("by", {})) == TYPE_DICTIONARY else {},
+		"payload": ascription.get("payload", {}) if typeof(ascription.get("payload", {})) == TYPE_DICTIONARY else {},
+		"rationale": String(ascription.get("rationale", "")).strip_edges(),
+	}
+	if ascription.has("prev_ascription_id") and ascription.get("prev_ascription_id") != null:
+		body["prev_ascription_id"] = String(ascription.get("prev_ascription_id", ""))
+	if String(ascription.get("ascription_id", "")).strip_edges() != "":
+		body["ascription_id"] = String(ascription.get("ascription_id", "")).strip_edges()
+	return await _post_json(base_url.rstrip("/") + "/stfx-store/closures/" + cid + "/ascriptions", body)
+
 func stfx_store_export_legacy_memory() -> Dictionary:
 	return await _post_json(base_url.rstrip("/") + "/stfx-store/migrations/stfx-memory/export", {})
 

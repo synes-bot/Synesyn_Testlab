@@ -27,6 +27,7 @@ from .schemas import (
 	validate_memory_record, validate_repair_report, validate_source_record,
 	validate_trace_record,
 )
+from .service_signals import StfxStoreSignalsMixin
 from .source_ingest import ingest_text_file
 from .sqlite_mirror import rebuild_sqlite_mirror
 from .symbolic_index import build_symbolic_index
@@ -42,7 +43,7 @@ def _with_write_lock(method):
 	return wrapped
 
 
-class StfxStoreService:
+class StfxStoreService(StfxStoreSignalsMixin):
 	def __init__(self, workspace: WorkspaceConfig):
 		self.workspace = workspace
 		self.paths = StfxStorePaths(workspace)
@@ -821,6 +822,11 @@ class StfxStoreService:
 		write_json_atomic(self.paths.closure_path(closure_id), record)
 		self.rebuild_indexes()
 		return {"ok": True, "closure_id": closure_id, "path": str(self.paths.closure_path(closure_id))}
+
+	@_with_write_lock
+	def commit_ascription(self, closure_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+		# Write-locked wrapper around mixin implementation.
+		return StfxStoreSignalsMixin.commit_ascription(self, closure_id, payload)
 
 	def _ensure_indexes_present(self) -> None:
 		required = [
