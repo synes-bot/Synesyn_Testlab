@@ -284,6 +284,8 @@ def build_relational_signals(
 	return {
 		"out_degree": out_degree,
 		"in_degree": in_degree,
+		"outbound": outbound,
+		"inbound": inbound,
 		"total_degree": out_degree + in_degree,
 		"by_relation_type": by_relation_type,
 		"connected_closure_ids": connected_closure_ids,

@@ -568,11 +568,15 @@ func _notify_voice_unavailable_once(base_url: String) -> void:
 	_voice_unavailable_notice_shown = true
 	var message: String = HubLocator.voice_unavailable_message(base_url)
 	push_warning("VoiceService: %s" % message)
-	# One-time user-visible notice. Skip headless / automated runs so tests and
-	# CI do not hang on a modal.
+	# Non-blocking notice only — never OS.alert / xmessage (freezes the Godot window).
+	# SynAxes sandbox surfaces Hub/voice offline via HUD toast; elsewhere log is enough.
 	if DisplayServer.get_name() == "headless":
 		return
-	OS.alert(message, "Voice unavailable")
+	var bus: Node = get_tree().root.get_node_or_null("NotificationManager") if is_inside_tree() else null
+	if bus != null and bus.has_method("warning"):
+		bus.call("warning", message, "Voice unavailable")
+	elif bus != null and bus.has_method("show_notification"):
+		bus.call("show_notification", message)
 
 func _schedule_recovery_reapply() -> void:
 	"""Schedule apply_runtime_config 0.5 s after service recovery."""

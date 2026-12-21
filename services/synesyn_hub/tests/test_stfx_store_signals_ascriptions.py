@@ -332,6 +332,58 @@ class TestClosureSignalsAndAscriptions(unittest.TestCase):
 		missing = client.get("/stfx-store/closures/clo_does_not_exist/signals")
 		self.assertEqual(missing.status_code, 404)
 
+	def test_ingest_optional_produced_by(self) -> None:
+		service = StfxStoreService(self.workspace)
+		ingested = service.ingest_source(
+			str(self.source_md),
+			produced_by="partner.catalog@v1",
+		)
+		self.assertTrue(ingested["ok"])
+		source_path = self.workspace.root / "stfx_store" / "sources" / ingested["source_id"] / "source.json"
+		record = json.loads(source_path.read_text(encoding="utf-8"))
+		self.assertEqual(record["provenance"]["produced_by"], "partner.catalog@v1")
+
+		defaulted = service.ingest_source(str(self.source_md))
+		default_path = self.workspace.root / "stfx_store" / "sources" / defaulted["source_id"] / "source.json"
+		default_record = json.loads(default_path.read_text(encoding="utf-8"))
+		self.assertEqual(default_record["provenance"]["produced_by"], "stfx_store.source_ingest@v0")
+
+	def test_relational_signals_expose_outbound_inbound(self) -> None:
+		service = StfxStoreService(self.workspace)
+		linked = self._commit_linked_closures(service)
+		primary_id = linked["primary"]["closure_id"]
+		signals_res = service.get_closure_signals(primary_id)
+		self.assertTrue(signals_res["ok"])
+		rel = signals_res["signals"]["relational_signals"]
+		self.assertGreaterEqual(rel["out_degree"], 1)
+		self.assertEqual(len(rel["outbound"]), rel["out_degree"])
+		self.assertEqual(len(rel["inbound"]), rel["in_degree"])
+		self.assertTrue(all(edge.get("direction") == "outbound" for edge in rel["outbound"]))
+
+		# Alias `to` must also index into relation edges.
+		service.commit_memory(
+			{
+				"title": "Alias Target Memory",
+				"summary": "Uses to instead of target.",
+				"symbolic_address": {"primary_seed": "primary"},
+				"related": {"source_ids": [linked["source_id"]], "chunk_ids": [linked["chunk_id"]]},
+				"rationale": "Alias relation shape.",
+				"relations": [{"type": "grounds", "to": linked["chunk_id"], "rationale": "to-alias"}],
+			},
+			{"produced_by": "test.memory_alias"},
+		)
+		from app.stfx_store.relation_index import build_relation_index
+
+		chunks = []
+		src_dir = self.workspace.root / "stfx_store" / "sources" / linked["source_id"] / "chunks"
+		for path in src_dir.glob("*.json"):
+			chunks.append(json.loads(path.read_text(encoding="utf-8")))
+		memories = []
+		for path in (self.workspace.root / "stfx_store" / "memories").glob("*.json"):
+			memories.append(json.loads(path.read_text(encoding="utf-8")))
+		index = build_relation_index(chunks, memories=memories, closures=[])
+		self.assertTrue(any(edge.get("to") == linked["chunk_id"] for edge in index["edges"]))
+
 
 if __name__ == "__main__":
 	unittest.main()

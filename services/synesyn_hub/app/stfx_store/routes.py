@@ -28,6 +28,8 @@ class IngestSourceRequest(BaseModel):
 	source_path: str
 	default_seed: str = "primary"
 	llm_recommendations: Dict[str, Any] = {}
+	produced_by: str | None = None
+	provenance: Dict[str, Any] = {}
 
 
 class RetrieveRequest(BaseModel):
@@ -129,6 +131,8 @@ async def ingest_source(payload: IngestSourceRequest, request: Request):
 			payload.source_path,
 			default_seed=payload.default_seed,
 			llm_recommendations=payload.llm_recommendations,
+			produced_by=payload.produced_by,
+			provenance=payload.provenance,
 		)
 	except FileNotFoundError as exc:
 		raise HTTPException(status_code=404, detail=str(exc))

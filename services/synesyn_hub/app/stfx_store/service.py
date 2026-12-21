@@ -143,9 +143,21 @@ class StfxStoreService(StfxStoreSignalsMixin):
 		}
 
 	@_with_write_lock
-	def ingest_source(self, source_path: str, default_seed: str = "primary", llm_recommendations: Dict[str, Any] | None = None) -> Dict[str, Any]:
+	def ingest_source(
+		self,
+		source_path: str,
+		default_seed: str = "primary",
+		llm_recommendations: Dict[str, Any] | None = None,
+		produced_by: str | None = None,
+		provenance: Dict[str, Any] | None = None,
+	) -> Dict[str, Any]:
 		self._ensure_enabled()
-		source, chunks, text = ingest_text_file(Path(source_path), default_seed=default_seed)
+		source, chunks, text = ingest_text_file(
+			Path(source_path),
+			default_seed=default_seed,
+			produced_by=produced_by,
+			provenance=provenance,
+		)
 		assist_decisions = self._apply_ingest_recommendations(chunks, llm_recommendations or {})
 		source_id = str(source["source_id"])
 		source_dir = self.paths.source_dir(source_id)

@@ -39,9 +39,9 @@ static func closure_map_spread(closure_id: String, index: int) -> Vector3:
 	## Weight/Scale extremes stay inside the Overton frustum.
 	var digest: int = absi(int(closure_id.hash()))
 	var angle: float = float(index) * 2.399963 + float(digest % 360) * 0.0174533
-	var radial: float = 0.38 + float(digest % 50) * 0.01 + float(index % 5) * 0.14
-	var y_jitter: float = float((digest % 17) - 8) * 0.035 + float(index % 3) * 0.08
-	var z_jitter: float = float((digest % 13) - 6) * 0.03
+	var radial: float = 0.72 + float(digest % 50) * 0.018 + float(index % 5) * 0.22
+	var y_jitter: float = float((digest % 17) - 8) * 0.06 + float(index % 3) * 0.12
+	var z_jitter: float = float((digest % 13) - 6) * 0.04
 	return Vector3(cos(angle) * radial, y_jitter, sin(angle) * radial + z_jitter)
 
 

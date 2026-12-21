@@ -42,6 +42,12 @@ const SandboxHudControllerScript = preload(
 const SandboxProxistanceBridgeScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/sandbox_proxistance_bridge.gd"
 )
+const SandboxHubBridgeScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_hub_bridge.gd"
+)
+const SandboxCorpusLoaderScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_corpus_loader.gd"
+)
 
 signal weight_updated(closure_id: String, weight: Dictionary)
 signal override_committed(closure_id: String, ascription: Dictionary)
@@ -126,6 +132,7 @@ var _proj_from_by_id: Dictionary = {}
 var _proj_to_by_id: Dictionary = {}
 var _syncing_proj_ui: bool = false
 var _hud: Node = null
+var _corpus: Node = null
 
 
 func _ready() -> void:
@@ -139,16 +146,22 @@ func _ready() -> void:
 	_setup_projection_ui()
 	_init_nordic_chrome()
 	SandboxVisualsScript.ensure_reference_axes(_world_root)
+	_ensure_override_above_fold()
 	_update_inspector(null)
 	_refresh_axis_labels()
 	_apply_camera()
 	set_process(true)
 	set_process_input(true)
+	_corpus = SandboxCorpusLoaderScript.new()
+	_corpus.name = "SandboxCorpusLoader"
+	add_child(_corpus)
+	_corpus.configure(self)
+	call_deferred("_bootstrap_hub_connection")
 
 
 func _bind_inspector_controls() -> void:
 	if _audit_toggle:
-		_audit_toggle.toggled.connect(_on_audit_toggled)
+		_audit_toggle.toggled.connect(func(pressed: bool) -> void: _set_audit_lens(pressed))
 	if _override_button:
 		_override_button.pressed.connect(_on_override_pressed)
 	if _revert_button:
@@ -181,12 +194,15 @@ func _init_nordic_chrome() -> void:
 	_hud.apply_theme_to_control(self)
 	_hud.preset_requested.connect(func(preset_id: String) -> void: apply_projection_preset(preset_id))
 	_hud.projection_axes_requested.connect(func(h_axis: String, v_axis: String) -> void: set_projection(h_axis, v_axis))
-	_hud.audit_toggled.connect(_on_audit_toggled)
+	_hud.audit_toggled.connect(func(pressed: bool) -> void: _set_audit_lens(pressed))
 	_hud.drawer_toggled.connect(_on_hud_drawer_toggled)
+	if _hud.has_signal("hub_reload_requested"):
+		_hud.hub_reload_requested.connect(func() -> void: await connect_and_load_hub())
 	_set_inspector_drawer(false)
 	# Legacy top Overton label — superseded by the bottom-left floating Overton pill.
 	if _overton_hud_label:
 		_overton_hud_label.visible = false
+		_overton_hud_label.modulate.a = 0.0
 	for pole in [_pole_left, _pole_right, _pole_top, _pole_bottom]:
 		if pole:
 			pole.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
@@ -202,6 +218,26 @@ func _apply_inspector_visibility(is_open: bool) -> void:
 		return
 	_inspector_pane.visible = is_open
 	_inspector_pane.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(14))
+	_ensure_override_above_fold()
+
+
+func _ensure_override_above_fold() -> void:
+	## Keep Weight Override controls reachable without deep scrolling.
+	var vbox: VBoxContainer = get_node_or_null(
+		"SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"
+	) as VBoxContainer
+	if vbox == null:
+		return
+	var overton_node: Node = vbox.get_node_or_null("OvertonLabel")
+	if overton_node == null:
+		return
+	var insert_at: int = overton_node.get_index() + 1
+	for child_name in ["SelectionTitle", "ComponentBreakdown", "RuleReasons", "RationaleEdit", "OverrideRow"]:
+		var child_node: Node = vbox.get_node_or_null(child_name)
+		if child_node == null:
+			continue
+		vbox.move_child(child_node, insert_at)
+		insert_at += 1
 
 
 func _set_inspector_drawer(is_open: bool) -> void:
@@ -258,74 +294,49 @@ func set_actor(person_id: String, display_label: String = "") -> void:
 		actor_label = actor_id
 
 
+func _bootstrap_hub_connection() -> void:
+	if _corpus:
+		await _corpus.bootstrap()
+
+
+func connect_and_load_hub(force_reload: bool = true) -> Dictionary:
+	if _corpus == null:
+		return {"ok": false, "error": "corpus loader missing"}
+	return await _corpus.connect_and_load_hub(force_reload)
+
+
 func load_from_hub() -> Dictionary:
-	if hub == null or not hub.has_method("stfx_store_list_closures"):
-		return {"ok": false, "error": "hub client unavailable"}
-	var listed: Dictionary = await hub.stfx_store_list_closures()
-	if not bool(listed.get("ok", false)):
-		return listed
-	var closures: Array = listed.get("closures", []) if typeof(listed.get("closures", [])) == TYPE_ARRAY else []
-	var ids: Array = []
-	for item_any in closures:
-		if typeof(item_any) != TYPE_DICTIONARY:
-			continue
-		var cid: String = String(item_any.get("closure_id", "")).strip_edges()
-		if not cid.is_empty():
-			ids.append(cid)
-	return await load_closure_ids(ids)
+	if _corpus == null:
+		return {"ok": false, "error": "corpus loader missing"}
+	return await _corpus.load_from_hub()
 
 
-func load_closure_ids(closure_ids: Array) -> Dictionary:
-	if hub == null or not hub.has_method("stfx_store_get_closure_signals_batch"):
-		return {"ok": false, "error": "hub client unavailable"}
-	var batch: Dictionary = await hub.stfx_store_get_closure_signals_batch(closure_ids)
-	if not bool(batch.get("ok", false)):
-		return batch
-	var signals_list: Array = batch.get("signals", []) if typeof(batch.get("signals", [])) == TYPE_ARRAY else []
-	var ascriptions_map: Dictionary = {}
-	for signals_any in signals_list:
-		if typeof(signals_any) != TYPE_DICTIONARY:
-			continue
-		var cid: String = String(signals_any.get("closure_id", "")).strip_edges()
-		if cid.is_empty():
-			continue
-		var listed: Dictionary = {"ok": true, "ascriptions": []}
-		if hub.has_method("stfx_store_list_ascriptions"):
-			listed = await hub.stfx_store_list_ascriptions(cid, "weight_override")
-		ascriptions_map[cid] = listed.get("ascriptions", []) if typeof(listed.get("ascriptions", [])) == TYPE_ARRAY else []
-	return await apply_signal_fixtures(signals_list, ascriptions_map)
+func load_closure_ids(
+	closure_ids: Array,
+	replace_all: bool = true,
+	listed_by_id: Dictionary = {}
+) -> Dictionary:
+	if _corpus == null:
+		return {"ok": false, "error": "corpus loader missing"}
+	return await _corpus.load_closure_ids(closure_ids, replace_all, listed_by_id)
 
 
-func apply_signal_fixtures(signals_list: Array, ascriptions_map: Dictionary = {}) -> Dictionary:
-	_signals_by_id.clear()
-	_ascriptions_by_id.clear()
-	_weights_by_id.clear()
-	_meta_by_id.clear()
-	for signals_any in signals_list:
-		if typeof(signals_any) != TYPE_DICTIONARY:
-			continue
-		var signals: Dictionary = signals_any
-		var cid: String = String(signals.get("closure_id", "")).strip_edges()
-		if cid.is_empty():
-			continue
-		_signals_by_id[cid] = signals
-		var ascriptions: Array = ascriptions_map.get(cid, []) if typeof(ascriptions_map.get(cid, [])) == TYPE_ARRAY else []
-		_ascriptions_by_id[cid] = ascriptions
-		var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(ascriptions)
-		_weights_by_id[cid] = WeightVectorEngineScript.compute_from_signals(signals, {}, active)
-		_meta_by_id[cid] = _meta_from_signals(signals)
-		if not _xyz_by_id.has(cid):
-			var idx: int = _xyz_by_id.size()
-			_xyz_by_id[cid] = DualGridControllerScript.fallback_pattern_xyz(cid, idx)
-	if str(_stance.get("overton_anchor_id", "")).is_empty() and not _weights_by_id.is_empty():
-		var first_id: String = String(_weights_by_id.keys()[0])
-		_stance = NavStanceScript.with_updates(_stance, {"overton_anchor_id": first_id})
-		_overton["anchor_id"] = first_id
-	await _refresh_occupancy_window()
-	_rebuild_visuals()
-	_update_status()
-	_refresh_axis_labels()
-	return {"ok": true, "count": _weights_by_id.size(), "weights": _weights_by_id.duplicate(true)}
+func refresh_closure_ids(closure_ids: Array) -> Dictionary:
+	## Upsert only the requested IDs — never wipe the rest of the live canvas.
+	if _corpus == null:
+		return {"ok": false, "error": "corpus loader missing"}
+	return await _corpus.refresh_closure_ids(closure_ids)
+
+
+func apply_signal_fixtures(
+	signals_list: Array,
+	ascriptions_map: Dictionary = {},
+	replace_all: bool = true,
+	listed_by_id: Dictionary = {}
+) -> Dictionary:
+	if _corpus == null:
+		return {"ok": false, "error": "corpus loader missing"}
+	return await _corpus.apply_signal_fixtures(signals_list, ascriptions_map, replace_all, listed_by_id)
 
 
 func get_stance() -> Dictionary:
@@ -344,23 +355,8 @@ func set_pattern_xyz(closure_id: String, xyz: Vector3) -> void:
 	_xyz_by_id[String(closure_id).strip_edges()] = xyz
 
 
-func _meta_from_signals(signals: Dictionary) -> Dictionary:
-	var cid: String = String(signals.get("closure_id", "")).strip_edges()
-	var orientation: Dictionary = {}
-	if typeof(signals.get("orientation", null)) == TYPE_DICTIONARY:
-		orientation = signals["orientation"]
-	elif signals.has("quadrant"):
-		orientation = {"quadrant": signals.get("quadrant", "")}
-	return {
-		"closure_id": cid,
-		"orientation": orientation,
-		"time_window": signals.get("time_window", {}) if typeof(signals.get("time_window", {})) == TYPE_DICTIONARY else {},
-		"created_at": str(signals.get("created_at", "")),
-		"seq": int(signals.get("seq", 0)),
-		"content_hash": str(signals.get("content_hash", signals.get("hash", ""))),
-		"row_addr": signals.get("row_addr", []) if typeof(signals.get("row_addr", [])) == TYPE_ARRAY else [],
-		"col_addr": signals.get("col_addr", []) if typeof(signals.get("col_addr", [])) == TYPE_ARRAY else [],
-	}
+func _meta_from_signals(signals: Dictionary, listed_row: Dictionary = {}) -> Dictionary:
+	return SandboxHubBridgeScript.enrich_meta_from_signals(signals, listed_row)
 
 
 func get_weight(closure_id: String) -> Dictionary:
@@ -457,6 +453,7 @@ func _refresh_axis_labels() -> void:
 		_pole_top.text = str(poles.get("v_top", ""))
 	if _pole_bottom:
 		_pole_bottom.text = str(poles.get("v_bottom", ""))
+	SandboxVisualsScript.sync_reference_axis_labels(_world_root, poles)
 	var anchor_id: String = str(_overton.get("anchor_id", "")).strip_edges()
 	if anchor_id.is_empty():
 		anchor_id = "(none)"
@@ -880,12 +877,15 @@ func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
 
 func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> Node3D:
 	var placement: Dictionary = _placement_for(closure_id)
+	var meta: Dictionary = _meta_by_id.get(closure_id, {}) if typeof(_meta_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
+	var display_name: String = SandboxHubBridgeScript.short_display_name(closure_id, meta)
 	return SandboxVisualsScript.make_closure_node(
 		closure_id,
 		weight,
 		_resolved_node_position(closure_id, index),
 		bool(placement.get("dimmed", false)),
-		index
+		index,
+		display_name
 	)
 
 
@@ -896,9 +896,13 @@ func _make_quarantine_node(closure_id: String, _weight: Dictionary, slot: int, t
 	)
 
 
-func _on_audit_toggled(pressed: bool) -> void:
+func _set_audit_lens(pressed: bool) -> void:
 	_show_gated = pressed
 	_stance = NavStanceScript.with_updates(_stance, {"audit_lens": pressed})
+	if _audit_toggle:
+		_audit_toggle.set_pressed_no_signal(pressed)
+	if _hud and _hud.has_method("set_audit_pressed"):
+		_hud.set_audit_pressed(pressed)
 	_rebuild_visuals()
 	_update_status()
 	if _selected_closure_id != "":
@@ -1076,7 +1080,8 @@ func _commit_ascription(closure_id: String, payload: Dictionary, rationale: Stri
 				_status_label.text = "Ascription failed: %s" % str(result.get("error", result.get("detail", "unknown")))
 			return
 		override_committed.emit(closure_id, result.get("record", {}) if typeof(result.get("record", {})) == TYPE_DICTIONARY else {})
-		await load_closure_ids([closure_id])
+		# Refresh only the updated closure — never wipe the live canvas corpus.
+		await refresh_closure_ids([closure_id])
 		select_closure(closure_id)
 		weight_updated.emit(closure_id, get_weight(closure_id))
 		return

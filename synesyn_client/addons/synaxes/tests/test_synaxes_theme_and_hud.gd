@@ -164,7 +164,8 @@ func _test_hud_layout_offsets() -> bool:
 	if drawer_toggle.visible:
 		host.queue_free()
 		return false
-	if absf(inset.offset_right + 372.0) > 0.5:
+	# right_pad = 16 + 340 + 28 clearance
+	if absf(inset.offset_right + 384.0) > 0.5:
 		host.queue_free()
 		return false
 	if absf(bottom.offset_left - 16.0) > 0.5:

@@ -177,7 +177,8 @@ static func make_closure_node(
 	weight: Dictionary,
 	node_position: Vector3,
 	dimmed: bool = false,
-	label_slot: int = 0
+	label_slot: int = 0,
+	display_name: String = ""
 ) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Closure_%s" % closure_id
@@ -189,6 +190,9 @@ static func make_closure_node(
 	var visual_state: String = str(weight.get("visual_state", WeightVectorEngineScript.VISUAL_PROVISIONAL))
 	var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
 	var dominant: String = str(provisional.get("dominant_factor", WeightVectorEngineScript.FACTOR_NONE))
+	var label_name: String = String(display_name).strip_edges()
+	if label_name.is_empty():
+		label_name = closure_id
 
 	var body := MeshInstance3D.new()
 	body.name = "Body"
@@ -231,9 +235,9 @@ static func make_closure_node(
 	label.name = "Label"
 	var delta: float = float(effective.get("override_delta", 0.0))
 	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED and absf(delta) > 0.01:
-		label.text = "%s\nM %.2f · Δ %+.2f" % [closure_id, magnitude, delta]
+		label.text = "%s\nM %.2f · Δ %+.2f" % [label_name, magnitude, delta]
 	else:
-		label.text = "%s\nM %.2f" % [closure_id, magnitude]
+		label.text = "%s\nM %.2f" % [label_name, magnitude]
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	SynAxesThemeScript.style_label3d_ink(label, true)
@@ -450,31 +454,52 @@ static func make_tension_bar(from_pos: Vector3, ghost_to: Vector3) -> Array:
 
 
 static func ensure_reference_axes(world_root: Node3D) -> void:
-	if world_root == null or world_root.has_node("ReferenceAxes"):
+	if world_root == null:
 		return
-	var axes := Node3D.new()
-	axes.name = "ReferenceAxes"
-	world_root.add_child(axes)
-	var grid: Color = SynAxesThemeScript.color_grid()
-	grid.a = 0.55
-	var tick: Color = SynAxesThemeScript.color_grid_tick()
-	tick.a = 0.7
-	# Architectural floor grid hairlines.
-	for i in range(-6, 7):
-		var x: float = float(i) * 1.0
-		_add_axis_bar(axes, Vector3(12.0, 0.008, 0.012), Vector3(0.0, 0.0, x), grid)
-		_add_axis_bar(axes, Vector3(0.012, 0.008, 12.0), Vector3(x, 0.0, 0.0), grid)
-	_add_axis_bar(axes, Vector3(14.0, 0.012, 0.02), Vector3.ZERO, tick)
-	_add_axis_bar(axes, Vector3(0.02, 7.0, 0.02), Vector3(0.0, 3.5, 0.0), tick)
-	_add_axis_bar(axes, Vector3(0.02, 0.012, 14.0), Vector3.ZERO, tick)
-	_add_pole_label(axes, "← Past", Vector3(-6.2, 0.15, 0.0))
-	_add_pole_label(axes, "Future →", Vector3(6.2, 0.15, 0.0))
-	_add_pole_label(axes, "Ọ̀run · DISTAL", Vector3(0.0, 6.2, 0.0))
-	_add_pole_label(axes, "Ayé · DEEP", Vector3(0.0, -0.2, 0.0))
+	if not world_root.has_node("ReferenceAxes"):
+		var axes := Node3D.new()
+		axes.name = "ReferenceAxes"
+		world_root.add_child(axes)
+		var grid: Color = SynAxesThemeScript.color_grid()
+		grid.a = 0.55
+		var tick: Color = SynAxesThemeScript.color_grid_tick()
+		tick.a = 0.7
+		# Architectural floor grid hairlines.
+		for i in range(-6, 7):
+			var x: float = float(i) * 1.0
+			_add_axis_bar(axes, Vector3(12.0, 0.008, 0.012), Vector3(0.0, 0.0, x), grid)
+			_add_axis_bar(axes, Vector3(0.012, 0.008, 12.0), Vector3(x, 0.0, 0.0), grid)
+		_add_axis_bar(axes, Vector3(14.0, 0.012, 0.02), Vector3.ZERO, tick)
+		_add_axis_bar(axes, Vector3(0.02, 7.0, 0.02), Vector3(0.0, 3.5, 0.0), tick)
+		_add_axis_bar(axes, Vector3(0.02, 0.012, 14.0), Vector3.ZERO, tick)
+		_add_pole_label(axes, "PoleHLeft", "← Past", Vector3(-6.2, 0.15, 0.0))
+		_add_pole_label(axes, "PoleHRight", "Future →", Vector3(6.2, 0.15, 0.0))
+		_add_pole_label(axes, "PoleVTop", "Ọ̀run · DISTAL", Vector3(0.0, 6.2, 0.0))
+		_add_pole_label(axes, "PoleVBottom", "Ayé · DEEP", Vector3(0.0, -0.2, 0.0))
 
 
-static func _add_pole_label(parent_node: Node3D, text: String, label_position: Vector3) -> void:
+static func sync_reference_axis_labels(world_root: Node3D, poles: Dictionary) -> void:
+	## Keep 3D floor poles in sync with the active H/V projection pair.
+	if world_root == null or not world_root.has_node("ReferenceAxes"):
+		return
+	var axes: Node3D = world_root.get_node("ReferenceAxes") as Node3D
+	_set_named_pole(axes, "PoleHLeft", str(poles.get("h_left", "← Past")))
+	_set_named_pole(axes, "PoleHRight", str(poles.get("h_right", "Future →")))
+	_set_named_pole(axes, "PoleVTop", str(poles.get("v_top", "DISTAL")))
+	_set_named_pole(axes, "PoleVBottom", str(poles.get("v_bottom", "DEEP")))
+
+
+static func _set_named_pole(axes: Node3D, node_name: String, text: String) -> void:
+	if axes == null:
+		return
+	var label: Label3D = axes.get_node_or_null(node_name) as Label3D
+	if label:
+		label.text = text
+
+
+static func _add_pole_label(parent_node: Node3D, node_name: String, text: String, label_position: Vector3) -> void:
 	var label := Label3D.new()
+	label.name = node_name
 	label.text = text
 	label.position = label_position
 	label.pixel_size = 0.01

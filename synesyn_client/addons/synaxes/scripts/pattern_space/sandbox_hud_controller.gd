@@ -9,6 +9,7 @@ const AxisProjectionScript = preload(
 
 const INSPECTOR_WIDTH := 340.0
 const INSPECTOR_MARGIN := 16.0
+const INSET_CLEARANCE := 28.0
 const INSET_W := 320.0
 const INSET_H := 210.0
 
@@ -19,6 +20,7 @@ signal drawer_toggled(is_open: bool)
 signal inset_toggled(is_visible: bool)
 signal popout_toggled(is_open: bool)
 signal nav_tab_selected(tab_id: String)
+signal hub_reload_requested()
 
 var host: Control = null
 var world_root: Node3D = null
@@ -51,6 +53,10 @@ var _popout_window: Window = null
 var _popout_viewport: SubViewport = null
 var _popout_camera: Camera3D = null
 var _syncing_axes: bool = false
+var _hub_btn: Button = null
+var _show_lens_btn: Button = null
+var _toast_label: Label = null
+var _toast_timer: float = 0.0
 
 
 func configure(
@@ -105,8 +111,48 @@ func set_inset_visible(is_on: bool) -> void:
 	inset_visible = is_on and not SynAxesThemeScript.is_headless_runtime()
 	if _inset_root:
 		_inset_root.visible = inset_visible
+	if _show_lens_btn:
+		_show_lens_btn.visible = not inset_visible
 	_layout_for_drawer(drawer_open)
 	inset_toggled.emit(inset_visible)
+
+
+func set_audit_pressed(pressed: bool) -> void:
+	if _audit_btn:
+		_audit_btn.set_pressed_no_signal(pressed)
+
+
+func set_hub_connected(is_connected: bool, base_url: String = "") -> void:
+	if _hub_btn == null:
+		return
+	if is_connected:
+		_hub_btn.text = "Reload Hub"
+		_hub_btn.tooltip_text = "Reload closures from %s" % base_url
+	else:
+		_hub_btn.text = "Connect Hub"
+		_hub_btn.tooltip_text = "Connect / retry Hub at %s" % (
+			base_url if not base_url.is_empty() else "local default"
+		)
+
+
+func show_toast(message: String, is_error: bool = false) -> void:
+	if _toast_label == null:
+		return
+	_toast_label.text = message
+	_toast_label.visible = true
+	_toast_label.add_theme_color_override(
+		"font_color",
+		SynAxesThemeScript.color_quarantine() if is_error else SynAxesThemeScript.color_ink_secondary()
+	)
+	_toast_timer = 4.5
+
+
+func _process(delta: float) -> void:
+	if _toast_timer <= 0.0:
+		return
+	_toast_timer -= delta
+	if _toast_timer <= 0.0 and _toast_label:
+		_toast_label.visible = false
 
 
 func toggle_inset() -> void:
@@ -185,7 +231,7 @@ func _layout_for_drawer(is_open: bool) -> void:
 	## Keep chrome clear of the floating inspector card (never overlap / clip).
 	var right_pad: float = INSPECTOR_MARGIN
 	if is_open:
-		right_pad = INSPECTOR_MARGIN + INSPECTOR_WIDTH + INSPECTOR_MARGIN
+		right_pad = INSPECTOR_MARGIN + INSPECTOR_WIDTH + INSET_CLEARANCE
 	# Status pill only when drawer is closed — Inspector already shows the same line.
 	if _status_pill:
 		_status_pill.visible = not is_open
@@ -207,6 +253,11 @@ func _layout_for_drawer(is_open: bool) -> void:
 		_inset_root.offset_right = -right_pad
 		_inset_root.offset_top = -INSPECTOR_MARGIN - INSET_H
 		_inset_root.offset_bottom = -INSPECTOR_MARGIN
+	if _show_lens_btn:
+		_show_lens_btn.offset_left = -right_pad - 110.0
+		_show_lens_btn.offset_right = -right_pad
+		_show_lens_btn.offset_top = -56.0
+		_show_lens_btn.offset_bottom = -16.0
 	_layout_bottom_strip()
 
 
@@ -268,6 +319,10 @@ func _build_top_bar() -> void:
 	_audit_btn.text = "Audit"
 	_audit_btn.toggled.connect(func(pressed: bool) -> void: audit_toggled.emit(pressed))
 	row.add_child(_audit_btn)
+	_hub_btn = Button.new()
+	_hub_btn.text = "Connect Hub"
+	_hub_btn.pressed.connect(func() -> void: hub_reload_requested.emit())
+	row.add_child(_hub_btn)
 
 	_status_pill = PanelContainer.new()
 	_status_pill.name = "StatusPill"
@@ -282,6 +337,23 @@ func _build_top_bar() -> void:
 	_status_label.text = "• SynAxes"
 	_status_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
 	_status_pill.add_child(_status_label)
+
+	_toast_label = Label.new()
+	_toast_label.name = "HudToast"
+	_toast_label.visible = false
+	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_label.anchor_left = 0.5
+	_toast_label.anchor_right = 0.5
+	_toast_label.anchor_top = 0.0
+	_toast_label.anchor_bottom = 0.0
+	_toast_label.offset_left = -280.0
+	_toast_label.offset_right = 280.0
+	_toast_label.offset_top = 76.0
+	_toast_label.offset_bottom = 104.0
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
+	_chrome.add_child(_toast_label)
+	set_process(true)
 
 
 func _add_preset_btn(row: HBoxContainer, label_text: String, preset_id: String) -> void:
@@ -414,9 +486,20 @@ func _build_inset_lens() -> void:
 	hide_btn.text = "Hide"
 	hide_btn.pressed.connect(func() -> void: set_inset_visible(false))
 	header.add_child(hide_btn)
+	_show_lens_btn = Button.new()
+	_show_lens_btn.name = "ShowLensButton"
+	_show_lens_btn.text = "Show Lens"
+	_show_lens_btn.visible = false
+	_show_lens_btn.anchor_left = 1.0
+	_show_lens_btn.anchor_right = 1.0
+	_show_lens_btn.anchor_top = 1.0
+	_show_lens_btn.anchor_bottom = 1.0
+	_show_lens_btn.pressed.connect(func() -> void: set_inset_visible(true))
+	_chrome.add_child(_show_lens_btn)
 	if SynAxesThemeScript.is_headless_runtime():
 		_inset_root.visible = false
 		inset_visible = false
+		_show_lens_btn.visible = false
 		return
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
