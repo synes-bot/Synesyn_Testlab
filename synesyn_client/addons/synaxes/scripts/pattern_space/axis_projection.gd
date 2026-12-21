@@ -32,7 +32,9 @@ const PRESETS: Dictionary = {
 # Keep planar extents inside the Overton sandbox frustum (fov≈55°, orbit≈6–12).
 const SPAN_H := 2.7
 const SPAN_V := 1.8
-const SPAN_DEPTH := 2.2
+# Depth must stay shallow across all 6 pairs so spheres never recede into dots.
+const SPAN_DEPTH := 0.55
+const DEPTH_CLAMP := 0.42
 
 
 static func normalize_pair(h_axis: String, v_axis: String) -> Dictionary:
@@ -131,7 +133,10 @@ static func project(
 	var v_s: float = axis_scalar(v, values)
 	var d_s: float = axis_scalar(depth_axis, values)
 	var m_s: float = axis_scalar(mass_axis, values)
-	var pos := Vector3(h_s * SPAN_H, v_s * SPAN_V, d_s * SPAN_DEPTH * 0.35) + spread
+	var depth_z: float = clampf(d_s * SPAN_DEPTH * 0.22, -DEPTH_CLAMP, DEPTH_CLAMP)
+	# Soften spread on depth so jitter never pushes spheres out of the frustum.
+	var spread_safe := Vector3(spread.x, spread.y, clampf(spread.z * 0.35, -0.2, 0.2))
+	var pos := Vector3(h_s * SPAN_H, v_s * SPAN_V, depth_z) + spread_safe
 	var poles: Dictionary = pole_labels(h, v)
 	var result := {
 		"position": pos,
@@ -141,6 +146,7 @@ static func project(
 		"v_value": v_s,
 		"depth_axis": depth_axis,
 		"depth_value": d_s,
+		"depth_z": depth_z,
 		"mass_axis": mass_axis,
 		"mass_value": clampf((m_s + 1.0) * 0.5, 0.0, 1.0),
 		"poles": poles,
@@ -157,11 +163,11 @@ static func project(
 		result["provisional_w"] = w_prov
 		result["override_delta"] = delta
 		result["show_weight_delta"] = show_delta
-		var prov_pos := Vector3(h_s * SPAN_H, v_s * SPAN_V, d_s * SPAN_DEPTH * 0.35) + spread
+		var prov_pos := Vector3(h_s * SPAN_H, v_s * SPAN_V, depth_z) + spread_safe
 		if h == AXIS_W:
-			prov_pos.x = w_prov * SPAN_H + spread.x
+			prov_pos.x = w_prov * SPAN_H + spread_safe.x
 		if v == AXIS_W:
-			prov_pos.y = w_prov * SPAN_V + spread.y
+			prov_pos.y = w_prov * SPAN_V + spread_safe.y
 		result["provisional_position"] = prov_pos
 	else:
 		result["show_weight_delta"] = false

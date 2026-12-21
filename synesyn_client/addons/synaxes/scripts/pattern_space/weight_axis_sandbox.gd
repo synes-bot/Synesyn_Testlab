@@ -35,6 +35,13 @@ const SandboxVisualsScript = preload(
 const AxisProjectionScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/axis_projection.gd"
 )
+const SynAxesThemeScript = preload("res://scripts/synaxes_theme.gd")
+const SandboxHudControllerScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_hud_controller.gd"
+)
+const SandboxProxistanceBridgeScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_proxistance_bridge.gd"
+)
 
 signal weight_updated(closure_id: String, weight: Dictionary)
 signal override_committed(closure_id: String, ascription: Dictionary)
@@ -44,10 +51,13 @@ signal stance_changed(stance: Dictionary)
 signal reanchor_committed(provenance: Dictionary)
 signal projection_changed(h_axis: String, v_axis: String, preset: String)
 
+@onready var _sandbox_split: HSplitContainer = $SandboxSplit
+@onready var _inspector_pane: Control = $SandboxSplit/InspectorPane
 @onready var _viewport: SubViewport = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport
 @onready var _world_root: Node3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot
 @onready var _node_container: Node3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/NodeContainer
 @onready var _camera: Camera3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/Camera3D
+@onready var _world_env: WorldEnvironment = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/WorldEnvironment
 @onready var _floor_plane: MeshInstance3D = $SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot/FloorPlane
 @onready var _overton_hud_label: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/OvertonHudLabel
 @onready var _pole_left: Label = $SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay/PoleLeft
@@ -116,6 +126,7 @@ var _proj_blend: float = 1.0
 var _proj_from_by_id: Dictionary = {}
 var _proj_to_by_id: Dictionary = {}
 var _syncing_proj_ui: bool = false
+var _hud: Node = null
 
 
 func _ready() -> void:
@@ -125,6 +136,18 @@ func _ready() -> void:
 	_rig.configure(5, 0.08)
 	_rig.focal_plane_changed.connect(_on_focal_plane_changed)
 	_ensure_floor_plane()
+	_bind_inspector_controls()
+	_setup_projection_ui()
+	_init_nordic_chrome()
+	SandboxVisualsScript.ensure_reference_axes(_world_root)
+	_update_inspector(null)
+	_refresh_axis_labels()
+	_apply_camera()
+	set_process(true)
+	set_process_input(true)
+
+
+func _bind_inspector_controls() -> void:
 	if _audit_toggle:
 		_audit_toggle.toggled.connect(_on_audit_toggled)
 	if _override_button:
@@ -146,13 +169,46 @@ func _ready() -> void:
 		_oscillate_button.pressed.connect(_on_oscillate_pressed)
 	if _lineage_button:
 		_lineage_button.pressed.connect(_on_lineage_pressed)
-	_setup_projection_ui()
-	SandboxVisualsScript.ensure_reference_axes(_world_root)
-	_update_inspector(null)
-	_refresh_axis_labels()
-	_apply_camera()
-	set_process(true)
-	set_process_input(true)
+
+
+func _init_nordic_chrome() -> void:
+	theme = SynAxesThemeScript.build_theme()
+	SynAxesThemeScript.apply_world_environment(_world_env)
+	_hud = SandboxHudControllerScript.new()
+	_hud.name = "SandboxHudController"
+	add_child(_hud)
+	_hud.configure(self, _world_root, _viewport)
+	_hud.build_chrome()
+	_hud.apply_theme_to_control(self)
+	_hud.preset_requested.connect(func(preset_id: String) -> void: apply_projection_preset(preset_id))
+	_hud.projection_axes_requested.connect(func(h_axis: String, v_axis: String) -> void: set_projection(h_axis, v_axis))
+	_hud.audit_toggled.connect(_on_audit_toggled)
+	_hud.drawer_toggled.connect(_on_hud_drawer_toggled)
+	_set_inspector_drawer(false)
+	if _overton_hud_label:
+		_overton_hud_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_primary())
+	for pole in [_pole_left, _pole_right, _pole_top, _pole_bottom]:
+		if pole:
+			pole.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
+
+
+func _on_hud_drawer_toggled(is_open: bool) -> void:
+	_set_inspector_drawer(is_open)
+
+
+func _set_inspector_drawer(is_open: bool) -> void:
+	if _inspector_pane:
+		_inspector_pane.visible = is_open
+	if _sandbox_split:
+		_sandbox_split.split_offset = -340 if is_open else 0
+	if _hud and _hud.has_method("set_drawer_open") and bool(_hud.get("drawer_open")) != is_open:
+		_hud.drawer_open = is_open
+
+
+func get_hud_state() -> Dictionary:
+	if _hud and _hud.has_method("get_state"):
+		return _hud.get_state()
+	return {"drawer_open": false, "inset_visible": false, "popout_open": false}
 
 
 func _process(delta: float) -> void:
@@ -345,16 +401,22 @@ func set_y_stratum(value: float) -> void:
 
 
 func _update_status() -> void:
-	if _status_label == null:
-		return
 	var entities: Array = _focus_frame.get("entities", []) if typeof(_focus_frame.get("entities", [])) == TYPE_ARRAY else []
-	_status_label.text = "Closures: %d  |  Focus: %d  |  Plane %d  |  Grid: %s  |  Audit: %s" % [
+	var chunk_n: int = 0
+	for ent_any in entities:
+		if typeof(ent_any) == TYPE_DICTIONARY and not bool(ent_any.get("is_singular", true)):
+			chunk_n += 1
+	var text: String = "• %d closures  ·  %d chunks  ·  %s×%s  ·  Audit %s" % [
 		_weights_by_id.size(),
-		entities.size(),
-		int(_rig.snap_plane_index) if _rig else 0,
-		str(_stance.get("grid_mode", NavStanceScript.GRID_CLOSURE_MAP)),
+		chunk_n,
+		_proj_h,
+		_proj_v,
 		"ON" if _show_gated else "OFF",
 	]
+	if _status_label:
+		_status_label.text = text
+	if _hud and _hud.has_method("set_telemetry"):
+		_hud.set_telemetry(text)
 
 
 func _refresh_axis_labels() -> void:
@@ -400,8 +462,11 @@ func _refresh_axis_labels() -> void:
 		overton_text += " · fp=%s" % fp.substr(0, 12)
 	if _overton_label:
 		_overton_label.text = overton_text
+	var hud_overton: String = "Overton  ·  %s  ·  depth %d  ·  %s×%s" % [anchor_id, depth_i, _proj_h, _proj_v]
 	if _overton_hud_label:
-		_overton_hud_label.text = "Overton  ·  %s  ·  depth %d  ·  %s×%s" % [anchor_id, depth_i, _proj_h, _proj_v]
+		_overton_hud_label.text = hud_overton
+	if _hud and _hud.has_method("set_projection_readout"):
+		_hud.set_projection_readout(_proj_h, _proj_v, _proj_preset, hud_overton)
 
 
 func _on_z_slider_changed(value: float) -> void:
@@ -673,6 +738,7 @@ func _setup_projection_ui() -> void:
 		for axis_id in AxisProjectionScript.AXES:
 			_v_axis_option.add_item(axis_id)
 		_v_axis_option.item_selected.connect(_on_v_axis_selected)
+	# Floating HUD owns primary preset clicks; keep inspector buttons as mirrors.
 	if _preset_multiplane:
 		_preset_multiplane.pressed.connect(func() -> void: apply_projection_preset(AxisProjectionScript.PRESET_MULTIPLANE))
 	if _preset_signal:
@@ -840,6 +906,10 @@ func select_closure(closure_id: String) -> void:
 		_lineage_button.disabled = _selected_closure_id.is_empty()
 	_update_inspector(get_weight(_selected_closure_id))
 	_refresh_axis_labels()
+	if not _selected_closure_id.is_empty():
+		_set_inspector_drawer(true)
+		if _hud and _hud.has_method("set_drawer_open"):
+			_hud.set_drawer_open(true, false)
 
 
 func _on_grid_mode_pressed() -> void:
@@ -872,93 +942,11 @@ func _on_oscillate_pressed() -> void:
 
 
 func _on_reanchor_pressed() -> void:
-	if _selected_closure_id.is_empty():
-		return
-	var meta: Dictionary = _meta_by_id.get(_selected_closure_id, {}) if typeof(_meta_by_id.get(_selected_closure_id, {})) == TYPE_DICTIONARY else {}
-	var req: Dictionary = WindowOfOvertonScript.build_reanchor_request(
-		_selected_closure_id,
-		str(meta.get("content_hash", "sha256:local")),
-		_seed_spec,
-		{"kind": "person", "id": actor_id, "label": actor_label},
-		{
-			"row_addr": meta.get("row_addr", []),
-			"col_addr": meta.get("col_addr", []),
-		}
-	)
-	var response: Dictionary = {"ok": true, "seed_fingerprint": "local_fp", "reanchor_provenance": {}}
-	if hub != null and hub.has_method("closure_reanchor"):
-		response = await hub.closure_reanchor(req)
-	else:
-		response = {
-			"ok": true,
-			"seed_fingerprint": "offline_%s" % _selected_closure_id,
-			"reanchor_provenance": {
-				"schema": WindowOfOvertonScript.SCHEMA_REANCHOR,
-				"parent_closure_id": _selected_closure_id,
-				"parent_content_hash": str(meta.get("content_hash", "sha256:local")),
-				"parent_address": req.get("parent_address", {}),
-				"seed_fingerprint": "offline_%s" % _selected_closure_id,
-				"stfxl_op": "branch",
-			},
-		}
-	if not bool(response.get("ok", false)):
-		if _status_label:
-			_status_label.text = "Reanchor failed: %s" % str(response.get("error", response.get("detail", "unknown")))
-		return
-	_overton = WindowOfOvertonScript.apply_reanchor_response(_overton, response)
-	_stance = ProxistanceOperatorScript.recontextualise_commit_updates(
-		_stance,
-		_selected_closure_id,
-		str(response.get("seed_fingerprint", "")),
-		int(_overton.get("reanchor_depth", 0))
-	)
-	if _t_slider:
-		_t_slider.set_value_no_signal(0.0)
-	if _y_slider:
-		_y_slider.set_value_no_signal(0.0)
-	_refresh_axis_labels()
-	_rebuild_visuals()
-	reanchor_committed.emit(response.get("reanchor_provenance", {}) if typeof(response.get("reanchor_provenance", {})) == TYPE_DICTIONARY else {})
-	stance_changed.emit(get_stance())
+	await SandboxProxistanceBridgeScript.run_reanchor(self)
 
 
 func _on_lineage_pressed() -> void:
-	if _selected_closure_id.is_empty():
-		return
-	var meta: Dictionary = _meta_by_id.get(_selected_closure_id, {}) if typeof(_meta_by_id.get(_selected_closure_id, {})) == TYPE_DICTIONARY else {}
-	var row_addr: Array = meta.get("row_addr", [0, 1]) if typeof(meta.get("row_addr", [])) == TYPE_ARRAY else [0, 1]
-	var col_addr: Array = meta.get("col_addr", [1, 0]) if typeof(meta.get("col_addr", [])) == TYPE_ARRAY else [1, 0]
-	if row_addr.is_empty():
-		row_addr = [0, 1]
-	if col_addr.is_empty():
-		col_addr = [1, 0]
-	var req: Dictionary = YAxisStratifierScript.lineage_request(row_addr, col_addr, _seed_spec, true)
-	var response: Dictionary = {"ok": true, "steps": []}
-	if hub != null and hub.has_method("closure_lineage"):
-		response = await hub.closure_lineage(req)
-	else:
-		response = {
-			"ok": true,
-			"steps": [
-				{"level": 0, "row_digit": int(row_addr[0]), "col_digit": int(col_addr[0]), "seed_entry": 1, "cumulative_sign": 1},
-			],
-			"twins": {"antipode": {"row_addr": [3, 2], "col_addr": [2, 3]}, "row_twins": []},
-		}
-	if not bool(response.get("ok", false)):
-		if _status_label:
-			_status_label.text = "Lineage failed: %s" % str(response.get("error", "unknown"))
-		return
-	var steps: Array = response.get("steps", []) if typeof(response.get("steps", [])) == TYPE_ARRAY else []
-	_lineage_by_id[_selected_closure_id] = steps
-	# Moving into Deep/Ayé never sends negative depth — only UI stratum.
-	_stance = NavStanceScript.with_updates(_stance, {"y_stratum": -0.75})
-	if _y_slider:
-		_y_slider.set_value_no_signal(-0.75)
-	if _status_label:
-		_status_label.text = "Lineage steps: %d (Deep/Ayé)" % steps.size()
-	_refresh_axis_labels()
-	_rebuild_visuals()
-	stance_changed.emit(get_stance())
+	await SandboxProxistanceBridgeScript.run_lineage(self)
 
 
 func _update_inspector(weight: Variant) -> void:
@@ -1193,3 +1181,5 @@ func _apply_camera() -> void:
 	) * _orbit_radius
 	_camera.position = target + offset + Vector3(0.0, 2.5, 0.0)
 	_camera.look_at(target, Vector3.UP)
+	if _hud and _hud.has_method("sync_lens_cameras"):
+		_hud.sync_lens_cameras(_camera)

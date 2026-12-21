@@ -4,10 +4,10 @@
 
 [sub_resource type="Environment" id="Environment_white"]
 background_mode = 1
-background_color = Color(1, 1, 1, 1)
+background_color = Color(0.933333, 0.945098, 0.964706, 1)
 ambient_light_source = 2
-ambient_light_color = Color(1, 1, 1, 1)
-ambient_light_energy = 0.85
+ambient_light_color = Color(0.968627, 0.972549, 0.980392, 1)
+ambient_light_energy = 0.95
 tonemap_mode = 2
 
 [sub_resource type="StyleBoxFlat" id="StyleBox_overton_frame"]
@@ -16,7 +16,7 @@ border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.28, 0.32, 0.4, 0.45)
+border_color = Color(0.321569, 0.368627, 0.439216, 0.35)
 corner_radius_top_left = 2
 corner_radius_top_right = 2
 corner_radius_bottom_right = 2
@@ -38,7 +38,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-split_offset = -360
+split_offset = 0
 
 [node name="ViewportPane" type="MarginContainer" parent="SandboxSplit"]
 layout_mode = 2
@@ -297,6 +297,7 @@ text = "Deep"
 horizontal_alignment = 1
 
 [node name="InspectorPane" type="PanelContainer" parent="SandboxSplit"]
+visible = false
 custom_minimum_size = Vector2(340, 0)
 layout_mode = 2
 

@@ -127,6 +127,8 @@ func _test_signal_scale_weight_delta_shift() -> bool:
 func _test_frustum_spans_and_quarantine_rim() -> bool:
 	if AxisProjectionScript.SPAN_H > 3.0 or AxisProjectionScript.SPAN_V > 2.2:
 		return false
+	if AxisProjectionScript.SPAN_DEPTH > 1.0 or AxisProjectionScript.DEPTH_CLAMP > 0.6:
+		return false
 	var rim: Vector3 = DualGridControllerScript.quarantine_rim_position(0, 1)
 	# Must sit comfortably inside the default Overton frustum (not the old r≈7.8 ring).
 	if rim.length() > 3.6:
@@ -141,6 +143,8 @@ func _test_frustum_spans_and_quarantine_rim() -> bool:
 	)
 	var pos: Vector3 = proj.get("position", Vector3.ZERO)
 	if absf(pos.x) > 2.9 or absf(pos.y) > 2.1:
+		return false
+	if absf(pos.z) > AxisProjectionScript.DEPTH_CLAMP + 0.2:
 		return false
 	return true
 

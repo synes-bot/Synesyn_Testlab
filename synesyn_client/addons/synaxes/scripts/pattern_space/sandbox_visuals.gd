@@ -1,45 +1,59 @@
 @tool
 extends RefCounted
 ## Shared 3D node builders / materials for the four-axis sandbox (ADR 0035–0038).
+## Nordic/Swiss satin matte-glass orbs on a daylight mist canvas.
 
 class_name SandboxVisuals
 
 const WeightVectorEngineScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/weight_vector_engine.gd"
 )
+const SynAxesThemeScript = preload("res://scripts/synaxes_theme.gd")
 
 
 static func dominant_color(dominant: String) -> Color:
 	match dominant:
 		WeightVectorEngineScript.FACTOR_PROVENANCE:
-			return Color(0.06, 0.14, 0.52)  # deeper cobalt / indigo
+			return SynAxesThemeScript.color_provenance()
 		WeightVectorEngineScript.FACTOR_ADMISSIBILITY:
-			return Color(0.01, 0.36, 0.3)  # deeper emerald / teal
+			return SynAxesThemeScript.color_admissibility()
 		WeightVectorEngineScript.FACTOR_RELATIONAL:
-			return Color(0.36, 0.06, 0.4)  # deeper plum
+			return SynAxesThemeScript.color_relational()
 		_:
-			return Color(0.24, 0.26, 0.32)
+			return SynAxesThemeScript.color_ink_secondary()
 
 
 static func body_material(visual_state: String, magnitude: float, dominant: String) -> StandardMaterial3D:
+	## Satin matte-glass orb: high roughness, soft inner translucency, no harsh specular.
 	var material := StandardMaterial3D.new()
 	if visual_state == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED:
-		material.albedo_color = Color(0.86, 0.14, 0.1, 0.72)
+		material.albedo_color = Color(
+			SynAxesThemeScript.color_quarantine().r,
+			SynAxesThemeScript.color_quarantine().g,
+			SynAxesThemeScript.color_quarantine().b,
+			0.78
+		)
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.roughness = 0.72
+		material.metallic = 0.05
 		material.emission_enabled = true
-		material.emission = Color(0.72, 0.08, 0.05)
-		material.emission_energy = 0.85
+		material.emission = SynAxesThemeScript.color_quarantine()
+		material.emission_energy = 0.35
+		material.render_priority = 1
 		return material
 	var base: Color = dominant_color(dominant)
-	base.a = 0.95
-	material.albedo_color = base.lightened(0.04 * (1.0 - magnitude))
+	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED:
+		base = SynAxesThemeScript.color_override()
+	base.a = 0.88
+	material.albedo_color = base.lightened(0.06 * (1.0 - magnitude))
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.roughness = lerpf(0.7, 0.55, clampf(magnitude, 0.0, 1.0))
+	material.metallic = 0.08
 	material.emission_enabled = true
 	material.emission = base
-	material.emission_energy = 0.35 + magnitude * 1.25
-	material.metallic = 0.25
-	material.roughness = 0.4
+	material.emission_energy = 0.18 + magnitude * 0.35
+	material.render_priority = 1
 	return material
 
 
@@ -47,25 +61,36 @@ static func halo_material(visual_state: String, dominant: String, override_delta
 	var material := StandardMaterial3D.new()
 	var tint: Color = dominant_color(dominant)
 	if visual_state == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED:
-		material.albedo_color = Color(0.28, 0.22, 0.24, 0.7)
+		material.albedo_color = Color(
+			SynAxesThemeScript.color_graphite().r,
+			SynAxesThemeScript.color_graphite().g,
+			SynAxesThemeScript.color_graphite().b,
+			0.55
+		)
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.roughness = 0.85
 		return material
 	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED:
-		var amber: Color = Color(0.95, 0.58, 0.08, 0.98) if override_delta >= 0.0 else Color(0.85, 0.32, 0.14, 0.98)
+		var amber: Color = SynAxesThemeScript.color_override()
+		amber.a = 0.92
+		if override_delta < 0.0:
+			amber = amber.darkened(0.12)
 		material.albedo_color = amber
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.emission_enabled = true
 		material.emission = amber
-		material.emission_energy = 1.25
-		material.roughness = 0.22
+		material.emission_energy = 0.55
+		material.roughness = 0.6
+		material.render_priority = 2
 		return material
-	tint.a = 0.55
+	tint.a = 0.42
 	material.albedo_color = tint
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.roughness = 0.75
 	material.emission_enabled = true
 	material.emission = tint
-	material.emission_energy = 0.4
+	material.emission_energy = 0.15
 	return material
 
 
@@ -79,12 +104,12 @@ static func make_chunk_node(
 	root.name = "Chunk_%d" % index
 	var angle: float = float(index) * 0.85
 	var radius: float = 2.15 + float(index % 4) * 0.48
-	# Push envelopes deeper (+Z away from camera) so singulars stay readable.
-	root.position = Vector3(cos(angle) * radius, 0.28, sin(angle) * radius + 2.4)
+	# Slight depth bias only — keep envelopes framing the plane without burying singulars.
+	root.position = Vector3(cos(angle) * radius, 0.28, sin(angle) * radius + 0.55)
 	var mag: float = float(entity.get("effective_magnitude", 0.4))
 	var member_count: int = int(entity.get("member_count", entity.get("count", 2)))
 	var envelope_r: float = 0.42 + mag * 0.38 + float(mini(member_count, 8)) * 0.04
-	var env_alpha: float = 0.18 if soft_background else 0.2
+	var env_alpha: float = 0.16 if soft_background else 0.2
 	var envelope := MeshInstance3D.new()
 	envelope.name = "ClusterEnvelope"
 	var sphere := SphereMesh.new()
@@ -92,15 +117,15 @@ static func make_chunk_node(
 	sphere.height = envelope_r * 2.0
 	envelope.mesh = sphere
 	var env_mat := StandardMaterial3D.new()
-	env_mat.albedo_color = Color(0.22, 0.28, 0.48, env_alpha)
+	var indigo := SynAxesThemeScript.color_provenance()
+	env_mat.albedo_color = Color(indigo.r, indigo.g, indigo.b, env_alpha)
 	env_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	env_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	env_mat.render_priority = -2
 	env_mat.emission_enabled = true
-	env_mat.emission = Color(0.2, 0.26, 0.45)
-	env_mat.emission_energy = 0.12 + mag * 0.28
-	env_mat.roughness = 0.75
-	env_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	env_mat.emission = indigo
+	env_mat.emission_energy = 0.08 + mag * 0.15
+	env_mat.roughness = 0.85
 	envelope.material_override = env_mat
 	root.add_child(envelope)
 	var ring := MeshInstance3D.new()
@@ -109,9 +134,10 @@ static func make_chunk_node(
 	ring_mesh.radius = envelope_r + 0.1
 	ring_mesh.height = ring_mesh.radius * 2.0
 	ring.mesh = ring_mesh
-	ring.scale = Vector3(1.0, 0.14, 1.0)
+	ring.scale = Vector3(1.0, 0.12, 1.0)
 	var ring_mat := StandardMaterial3D.new()
-	ring_mat.albedo_color = Color(0.18, 0.22, 0.4, 0.28 if soft_background else 0.36)
+	var tick := SynAxesThemeScript.color_grid_tick()
+	ring_mat.albedo_color = Color(tick.r, tick.g, tick.b, 0.55 if soft_background else 0.7)
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	ring_mat.render_priority = -2
@@ -120,14 +146,11 @@ static func make_chunk_node(
 	root.add_child(ring)
 	var label := Label3D.new()
 	label.text = str(entity.get("badge", "chunk"))
-	label.font_size = 24
-	label.outline_size = 8
-	label.modulate = Color(0.16, 0.18, 0.26, 0.85)
-	label.outline_modulate = Color(1, 1, 1, 0.7)
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position = Vector3(0.0, envelope_r + 0.28, 0.0)
 	label.render_priority = -1
+	SynAxesThemeScript.style_label3d_ink(label, false)
 	root.add_child(label)
 	var pick := StaticBody3D.new()
 	pick.name = "PickBody"
@@ -182,34 +205,57 @@ static func make_closure_node(
 	halo.material_override = halo_material(visual_state, dominant, float(effective.get("override_delta", 0.0)))
 	root.add_child(halo)
 
+	# Crisp concentric focal ring for human-ascribed / selected emphasis.
 	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED:
-		var tick := MeshInstance3D.new()
-		tick.name = "DeltaTick"
-		var box := BoxMesh.new()
-		var delta: float = float(effective.get("override_delta", 0.0))
-		box.size = Vector3(0.08, 0.08, 0.35 + absf(delta) * 0.4)
-		tick.mesh = box
-		tick.position = Vector3(sphere.radius + 0.35, 0.0, 0.0)
-		var tick_mat := StandardMaterial3D.new()
-		tick_mat.albedo_color = Color(0.95, 0.58, 0.08) if delta >= 0.0 else Color(0.85, 0.32, 0.14)
-		tick_mat.emission_enabled = true
-		tick_mat.emission = tick_mat.albedo_color
-		tick_mat.emission_energy = 1.1
-		tick.material_override = tick_mat
-		root.add_child(tick)
+		var focal := MeshInstance3D.new()
+		focal.name = "FocalRing"
+		var focal_mesh := TorusMesh.new()
+		focal_mesh.inner_radius = sphere.radius + 0.12
+		focal_mesh.outer_radius = sphere.radius + 0.16
+		focal.mesh = focal_mesh
+		focal.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		var focal_mat := StandardMaterial3D.new()
+		focal_mat.albedo_color = SynAxesThemeScript.color_override()
+		focal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		focal_mat.render_priority = 2
+		focal.material_override = focal_mat
+		root.add_child(focal)
 
 	var label := Label3D.new()
 	label.name = "Label"
-	label.text = closure_id
-	label.font_size = 28
-	label.outline_size = 6
+	var delta: float = float(effective.get("override_delta", 0.0))
+	if visual_state == WeightVectorEngineScript.VISUAL_HUMAN_ASCRIBED and absf(delta) > 0.01:
+		label.text = "%s\nM %.2f · Δ %+.2f" % [closure_id, magnitude, delta]
+	else:
+		label.text = "%s\nM %.2f" % [closure_id, magnitude]
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	SynAxesThemeScript.style_label3d_ink(label, true)
 	# Stagger labels when several singulars land nearby.
 	var label_lift: float = sphere.radius + 0.55 + float(label_slot % 5) * 0.22
 	var label_x: float = float((label_slot % 3) - 1) * 0.35
 	label.position = Vector3(label_x, label_lift, 0.0)
 	root.add_child(label)
+
+	# Subtle drop line to the architectural floor grid.
+	var drop := MeshInstance3D.new()
+	drop.name = "DropLine"
+	var drop_mesh := BoxMesh.new()
+	var drop_len: float = maxf(node_position.y + 0.02, 0.05)
+	drop_mesh.size = Vector3(0.012, drop_len, 0.012)
+	drop.mesh = drop_mesh
+	drop.position = Vector3(0.0, -drop_len * 0.5, 0.0)
+	var drop_mat := StandardMaterial3D.new()
+	drop_mat.albedo_color = Color(
+		SynAxesThemeScript.color_grid_tick().r,
+		SynAxesThemeScript.color_grid_tick().g,
+		SynAxesThemeScript.color_grid_tick().b,
+		0.45
+	)
+	drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	drop.material_override = drop_mat
+	root.add_child(drop)
 
 	var body_pick := StaticBody3D.new()
 	body_pick.name = "PickBody"
@@ -246,13 +292,11 @@ static func make_quarantine_node(closure_id: String, node_position: Vector3) -> 
 	ring.mesh = ring_mesh
 	ring.scale = Vector3(1.0, 0.14, 1.0)
 	var ring_mat := StandardMaterial3D.new()
-	ring_mat.albedo_color = Color(0.18, 0.08, 0.09, 0.92)
+	var graphite := SynAxesThemeScript.color_graphite()
+	ring_mat.albedo_color = Color(graphite.r, graphite.g, graphite.b, 0.88)
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	ring_mat.emission_enabled = true
-	ring_mat.emission = Color(0.45, 0.05, 0.04)
-	ring_mat.emission_energy = 0.55
 	ring.material_override = ring_mat
 	root.add_child(ring)
 	var outer := MeshInstance3D.new()
@@ -262,21 +306,22 @@ static func make_quarantine_node(closure_id: String, node_position: Vector3) -> 
 	outer_mesh.height = 1.84
 	outer.mesh = outer_mesh
 	var outer_mat := StandardMaterial3D.new()
-	outer_mat.albedo_color = Color(0.78, 0.12, 0.08, 0.28)
+	var rust := SynAxesThemeScript.color_quarantine()
+	outer_mat.albedo_color = Color(rust.r, rust.g, rust.b, 0.28)
 	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	outer.material_override = outer_mat
 	root.add_child(outer)
 	var label := Label3D.new()
-	label.text = "[EXCLUDED] %s" % closure_id
-	label.font_size = 30
-	label.outline_size = 10
-	label.modulate = Color(0.95, 0.18, 0.1, 1.0)
-	label.outline_modulate = Color(0.12, 0.02, 0.02, 0.95)
+	label.text = "EXCLUDED · %s" % closure_id
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position = Vector3(0.0, 1.45, 0.0)
+	label.modulate = SynAxesThemeScript.color_quarantine()
+	label.outline_modulate = Color(1, 1, 1, 0.9)
+	label.outline_size = 10
+	label.font_size = 28
 	root.add_child(label)
 	var pick := StaticBody3D.new()
 	pick.name = "PickBody"
@@ -404,9 +449,32 @@ static func ensure_reference_axes(world_root: Node3D) -> void:
 	var axes := Node3D.new()
 	axes.name = "ReferenceAxes"
 	world_root.add_child(axes)
-	_add_axis_bar(axes, Vector3(24.0, 0.01, 0.02), Vector3.ZERO, Color(0.55, 0.58, 0.62, 0.28))
-	_add_axis_bar(axes, Vector3(0.02, 8.0, 0.02), Vector3(0.0, 4.0, 0.0), Color(0.52, 0.55, 0.6, 0.22))
-	_add_axis_bar(axes, Vector3(0.02, 0.01, 24.0), Vector3.ZERO, Color(0.55, 0.58, 0.62, 0.28))
+	var grid: Color = SynAxesThemeScript.color_grid()
+	grid.a = 0.55
+	var tick: Color = SynAxesThemeScript.color_grid_tick()
+	tick.a = 0.7
+	# Architectural floor grid hairlines.
+	for i in range(-6, 7):
+		var x: float = float(i) * 1.0
+		_add_axis_bar(axes, Vector3(12.0, 0.008, 0.012), Vector3(0.0, 0.0, x), grid)
+		_add_axis_bar(axes, Vector3(0.012, 0.008, 12.0), Vector3(x, 0.0, 0.0), grid)
+	_add_axis_bar(axes, Vector3(14.0, 0.012, 0.02), Vector3.ZERO, tick)
+	_add_axis_bar(axes, Vector3(0.02, 7.0, 0.02), Vector3(0.0, 3.5, 0.0), tick)
+	_add_axis_bar(axes, Vector3(0.02, 0.012, 14.0), Vector3.ZERO, tick)
+	_add_pole_label(axes, "← Past", Vector3(-6.2, 0.15, 0.0))
+	_add_pole_label(axes, "Future →", Vector3(6.2, 0.15, 0.0))
+	_add_pole_label(axes, "Ọ̀run · DISTAL", Vector3(0.0, 6.2, 0.0))
+	_add_pole_label(axes, "Ayé · DEEP", Vector3(0.0, -0.2, 0.0))
+
+
+static func _add_pole_label(parent_node: Node3D, text: String, label_position: Vector3) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.position = label_position
+	label.pixel_size = 0.01
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	SynAxesThemeScript.style_label3d_ink(label, false)
+	parent_node.add_child(label)
 
 
 static func _add_axis_bar(parent_node: Node3D, size: Vector3, bar_position: Vector3, tint: Color) -> void:

@@ -1,0 +1,442 @@
+extends Node
+## Floating Nordic HUD for Weight Axis sandbox: chrome, progressive drawer,
+## live inset lens, and optional pop-out auxiliary Window (Pillars 03–04).
+
+const SynAxesThemeScript = preload("res://scripts/synaxes_theme.gd")
+const AxisProjectionScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/axis_projection.gd"
+)
+
+signal preset_requested(preset_id: String)
+signal projection_axes_requested(h_axis: String, v_axis: String)
+signal audit_toggled(pressed: bool)
+signal drawer_toggled(is_open: bool)
+signal inset_toggled(is_visible: bool)
+signal popout_toggled(is_open: bool)
+signal nav_tab_selected(tab_id: String)
+
+var host: Control = null
+var world_root: Node3D = null
+var main_viewport: SubViewport = null
+
+var drawer_open: bool = false
+var inset_visible: bool = true
+var popout_open: bool = false
+var active_tab: String = "nav"
+var lens_h: String = AxisProjectionScript.AXIS_W
+var lens_v: String = AxisProjectionScript.AXIS_Z
+
+var _chrome: Control = null
+var _top_pill: PanelContainer = null
+var _status_pill: PanelContainer = null
+var _nav_pill: PanelContainer = null
+var _bottom_strip: PanelContainer = null
+var _drawer_toggle: Button = null
+var _overton_label: Label = null
+var _status_label: Label = null
+var _telemetry_label: Label = null
+var _h_option: OptionButton = null
+var _v_option: OptionButton = null
+var _audit_btn: Button = null
+var _inset_root: PanelContainer = null
+var _inset_viewport: SubViewport = null
+var _inset_camera: Camera3D = null
+var _inset_synced: Label = null
+var _popout_window: Window = null
+var _popout_viewport: SubViewport = null
+var _popout_camera: Camera3D = null
+var _syncing_axes: bool = false
+
+
+func configure(
+	host_control: Control,
+	world: Node3D,
+	viewport: SubViewport
+) -> void:
+	host = host_control
+	world_root = world
+	main_viewport = viewport
+
+
+func build_chrome() -> void:
+	if host == null or _chrome != null:
+		return
+	_chrome = Control.new()
+	_chrome.name = "FloatingHud"
+	_chrome.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_chrome.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.add_child(_chrome)
+	_build_top_bar()
+	_build_nav_rail()
+	_build_bottom_strip()
+	_build_drawer_toggle()
+	_build_inset_lens()
+
+
+func apply_theme_to_control(root: Control) -> void:
+	if root == null:
+		return
+	root.theme = SynAxesThemeScript.build_theme()
+
+
+func set_drawer_open(is_open: bool, animate: bool = true) -> void:
+	drawer_open = is_open
+	drawer_toggled.emit(drawer_open)
+	if _drawer_toggle:
+		_drawer_toggle.text = "Hide Inspector" if drawer_open else "Inspector"
+	# Host owns the actual inspector panel visibility/layout.
+
+
+func toggle_drawer() -> void:
+	set_drawer_open(not drawer_open)
+
+
+func set_inset_visible(is_on: bool) -> void:
+	inset_visible = is_on and not SynAxesThemeScript.is_headless_runtime()
+	if _inset_root:
+		_inset_root.visible = inset_visible
+	inset_toggled.emit(inset_visible)
+
+
+func toggle_inset() -> void:
+	set_inset_visible(not inset_visible)
+
+
+func set_projection_readout(h_axis: String, v_axis: String, preset: String, overton_text: String) -> void:
+	_syncing_axes = true
+	lens_h = h_axis
+	lens_v = v_axis
+	if _h_option:
+		var hi: int = AxisProjectionScript.AXES.find(h_axis)
+		if hi >= 0:
+			_h_option.select(hi)
+	if _v_option:
+		var vi: int = AxisProjectionScript.AXES.find(v_axis)
+		if vi >= 0:
+			_v_option.select(vi)
+	_syncing_axes = false
+	if _overton_label:
+		_overton_label.text = overton_text
+	if _inset_synced:
+		var pair_label: String = "%s × %s" % [h_axis, v_axis]
+		if preset == AxisProjectionScript.PRESET_SIGNAL_SCALE:
+			pair_label = "Signal × Scale (W × Z)"
+		elif preset == AxisProjectionScript.PRESET_TRAJECTORY:
+			pair_label = "Trajectory (T × W)"
+		elif preset == AxisProjectionScript.PRESET_MULTIPLANE:
+			pair_label = "Multiplane (T × Y)"
+		_inset_synced.text = "Lens · %s  ·  SYNCED" % pair_label
+
+
+func set_telemetry(text: String) -> void:
+	if _telemetry_label:
+		_telemetry_label.text = text
+	if _status_label:
+		_status_label.text = text
+
+
+func sync_lens_cameras(main_camera: Camera3D) -> void:
+	if main_camera == null:
+		return
+	if _inset_camera:
+		_inset_camera.global_transform = main_camera.global_transform
+		_inset_camera.fov = main_camera.fov
+	if _popout_camera and is_instance_valid(_popout_camera):
+		_popout_camera.global_transform = main_camera.global_transform
+		_popout_camera.fov = main_camera.fov
+
+
+func toggle_popout_lens() -> void:
+	if SynAxesThemeScript.is_headless_runtime():
+		popout_open = false
+		popout_toggled.emit(false)
+		return
+	if popout_open:
+		_close_popout()
+	else:
+		_open_popout()
+
+
+func get_state() -> Dictionary:
+	return {
+		"drawer_open": drawer_open,
+		"inset_visible": inset_visible,
+		"popout_open": popout_open,
+		"active_tab": active_tab,
+		"lens_h": lens_h,
+		"lens_v": lens_v,
+		"headless": SynAxesThemeScript.is_headless_runtime(),
+	}
+
+
+func _build_top_bar() -> void:
+	_top_pill = PanelContainer.new()
+	_top_pill.name = "TopPill"
+	_top_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	_top_pill.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(14))
+	_top_pill.anchor_left = 0.0
+	_top_pill.anchor_top = 0.0
+	_top_pill.anchor_right = 0.0
+	_top_pill.anchor_bottom = 0.0
+	_top_pill.offset_left = 18.0
+	_top_pill.offset_top = 16.0
+	_top_pill.offset_right = 620.0
+	_top_pill.offset_bottom = 68.0
+	_chrome.add_child(_top_pill)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_top_pill.add_child(row)
+	_add_preset_btn(row, "Multiplane T×Y", AxisProjectionScript.PRESET_MULTIPLANE)
+	_add_preset_btn(row, "Signal×Scale W×Z", AxisProjectionScript.PRESET_SIGNAL_SCALE)
+	_add_preset_btn(row, "Trajectory T×W", AxisProjectionScript.PRESET_TRAJECTORY)
+	var h_cap := Label.new()
+	h_cap.text = "H"
+	h_cap.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_muted())
+	row.add_child(h_cap)
+	_h_option = OptionButton.new()
+	for axis_id in AxisProjectionScript.AXES:
+		_h_option.add_item(axis_id)
+	_h_option.item_selected.connect(_on_h_selected)
+	row.add_child(_h_option)
+	var v_cap := Label.new()
+	v_cap.text = "V"
+	v_cap.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_muted())
+	row.add_child(v_cap)
+	_v_option = OptionButton.new()
+	for axis_id in AxisProjectionScript.AXES:
+		_v_option.add_item(axis_id)
+	_v_option.item_selected.connect(_on_v_selected)
+	row.add_child(_v_option)
+	_audit_btn = Button.new()
+	_audit_btn.toggle_mode = true
+	_audit_btn.text = "Audit"
+	_audit_btn.toggled.connect(func(pressed: bool) -> void: audit_toggled.emit(pressed))
+	row.add_child(_audit_btn)
+
+	_status_pill = PanelContainer.new()
+	_status_pill.name = "StatusPill"
+	_status_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	_status_pill.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(14))
+	_status_pill.anchor_left = 1.0
+	_status_pill.anchor_right = 1.0
+	_status_pill.offset_left = -360.0
+	_status_pill.offset_top = 16.0
+	_status_pill.offset_right = -18.0
+	_status_pill.offset_bottom = 68.0
+	_chrome.add_child(_status_pill)
+	_status_label = Label.new()
+	_status_label.text = "• SynAxes · Multiplane"
+	_status_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
+	_status_pill.add_child(_status_label)
+
+
+func _add_preset_btn(row: HBoxContainer, label_text: String, preset_id: String) -> void:
+	var btn := Button.new()
+	btn.text = label_text
+	btn.pressed.connect(func() -> void: preset_requested.emit(preset_id))
+	row.add_child(btn)
+
+
+func _build_nav_rail() -> void:
+	_nav_pill = PanelContainer.new()
+	_nav_pill.name = "NavPill"
+	_nav_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	_nav_pill.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(18))
+	_nav_pill.anchor_left = 0.0
+	_nav_pill.anchor_top = 0.5
+	_nav_pill.anchor_right = 0.0
+	_nav_pill.anchor_bottom = 0.5
+	_nav_pill.offset_left = 16.0
+	_nav_pill.offset_top = -110.0
+	_nav_pill.offset_right = 78.0
+	_nav_pill.offset_bottom = 110.0
+	_chrome.add_child(_nav_pill)
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 10)
+	_nav_pill.add_child(col)
+	for tab_id in ["nav", "wgt", "proj", "audit"]:
+		var btn := Button.new()
+		btn.text = tab_id.to_upper()
+		btn.focus_mode = Control.FOCUS_NONE
+		var captured: String = tab_id
+		btn.pressed.connect(func() -> void:
+			active_tab = captured
+			nav_tab_selected.emit(captured)
+			if captured == "wgt":
+				set_drawer_open(true)
+			elif captured == "audit":
+				if _audit_btn:
+					_audit_btn.button_pressed = not _audit_btn.button_pressed
+		)
+		col.add_child(btn)
+
+
+func _build_bottom_strip() -> void:
+	_bottom_strip = PanelContainer.new()
+	_bottom_strip.name = "BottomStrip"
+	_bottom_strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bottom_strip.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(14))
+	_bottom_strip.anchor_left = 0.5
+	_bottom_strip.anchor_top = 1.0
+	_bottom_strip.anchor_right = 0.5
+	_bottom_strip.anchor_bottom = 1.0
+	_bottom_strip.offset_left = -320.0
+	_bottom_strip.offset_top = -64.0
+	_bottom_strip.offset_right = 320.0
+	_bottom_strip.offset_bottom = -16.0
+	_chrome.add_child(_bottom_strip)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	_bottom_strip.add_child(row)
+	_overton_label = Label.new()
+	_overton_label.text = "Overton · (none) · depth 0"
+	_overton_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
+	row.add_child(_overton_label)
+	_telemetry_label = Label.new()
+	_telemetry_label.text = "T×Y"
+	_telemetry_label.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_muted())
+	row.add_child(_telemetry_label)
+
+
+func _build_drawer_toggle() -> void:
+	_drawer_toggle = Button.new()
+	_drawer_toggle.name = "DrawerToggle"
+	_drawer_toggle.text = "Inspector"
+	_drawer_toggle.anchor_left = 1.0
+	_drawer_toggle.anchor_top = 0.5
+	_drawer_toggle.anchor_right = 1.0
+	_drawer_toggle.anchor_bottom = 0.5
+	_drawer_toggle.offset_left = -132.0
+	_drawer_toggle.offset_top = -18.0
+	_drawer_toggle.offset_right = -18.0
+	_drawer_toggle.offset_bottom = 18.0
+	_drawer_toggle.pressed.connect(toggle_drawer)
+	_chrome.add_child(_drawer_toggle)
+
+
+func _build_inset_lens() -> void:
+	_inset_root = PanelContainer.new()
+	_inset_root.name = "LiveInsetLens"
+	_inset_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_inset_root.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(12))
+	_inset_root.anchor_left = 1.0
+	_inset_root.anchor_top = 1.0
+	_inset_root.anchor_right = 1.0
+	_inset_root.anchor_bottom = 1.0
+	_inset_root.offset_left = -340.0
+	_inset_root.offset_top = -260.0
+	_inset_root.offset_right = -18.0
+	_inset_root.offset_bottom = -78.0
+	_chrome.add_child(_inset_root)
+	var col := VBoxContainer.new()
+	_inset_root.add_child(col)
+	var header := HBoxContainer.new()
+	col.add_child(header)
+	_inset_synced = Label.new()
+	_inset_synced.text = "Lens · Signal × Scale (W × Z)  ·  SYNCED"
+	_inset_synced.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inset_synced.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_secondary())
+	header.add_child(_inset_synced)
+	var pop_btn := Button.new()
+	pop_btn.text = "Pop Out"
+	pop_btn.pressed.connect(toggle_popout_lens)
+	header.add_child(pop_btn)
+	var hide_btn := Button.new()
+	hide_btn.text = "Hide"
+	hide_btn.pressed.connect(func() -> void: set_inset_visible(false))
+	header.add_child(hide_btn)
+	if SynAxesThemeScript.is_headless_runtime():
+		_inset_root.visible = false
+		inset_visible = false
+		return
+	var holder := SubViewportContainer.new()
+	holder.stretch = true
+	holder.custom_minimum_size = Vector2(300, 160)
+	col.add_child(holder)
+	_inset_viewport = SubViewport.new()
+	_inset_viewport.size = Vector2i(300, 160)
+	_inset_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_inset_viewport.transparent_bg = false
+	holder.add_child(_inset_viewport)
+	_share_world_into(_inset_viewport)
+	_inset_camera = Camera3D.new()
+	_inset_camera.current = true
+	_inset_camera.fov = 45.0
+	_inset_viewport.add_child(_inset_camera)
+
+
+func _share_world_into(target_viewport: SubViewport) -> void:
+	if target_viewport == null or main_viewport == null:
+		return
+	# Share the same World3D so lenses stay synchronised with NavStance visuals.
+	target_viewport.world_3d = main_viewport.world_3d
+
+
+func _open_popout() -> void:
+	if SynAxesThemeScript.is_headless_runtime():
+		return
+	if _popout_window != null and is_instance_valid(_popout_window):
+		_popout_window.show()
+		popout_open = true
+		popout_toggled.emit(true)
+		return
+	_popout_window = Window.new()
+	_popout_window.title = "Lens · Signal × Scale [W × Z]"
+	_popout_window.size = Vector2i(520, 380)
+	_popout_window.min_size = Vector2i(360, 260)
+	_popout_window.close_requested.connect(_close_popout)
+	host.add_child(_popout_window)
+	var root := PanelContainer.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_theme_stylebox_override("panel", SynAxesThemeScript.make_frosted_style(12))
+	_popout_window.add_child(root)
+	var col := VBoxContainer.new()
+	root.add_child(col)
+	var header := Label.new()
+	header.text = "Lens · Signal × Scale [W × Z]  ·  SYNCED"
+	header.add_theme_color_override("font_color", SynAxesThemeScript.color_ink_primary())
+	col.add_child(header)
+	var holder := SubViewportContainer.new()
+	holder.stretch = true
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(holder)
+	_popout_viewport = SubViewport.new()
+	_popout_viewport.size = Vector2i(500, 320)
+	_popout_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	holder.add_child(_popout_viewport)
+	_share_world_into(_popout_viewport)
+	_popout_camera = Camera3D.new()
+	_popout_camera.current = true
+	_popout_camera.fov = 45.0
+	_popout_viewport.add_child(_popout_camera)
+	_popout_window.popup_centered()
+	popout_open = true
+	popout_toggled.emit(true)
+
+
+func _close_popout() -> void:
+	popout_open = false
+	if _popout_window != null and is_instance_valid(_popout_window):
+		_popout_window.hide()
+		_popout_window.queue_free()
+	_popout_window = null
+	_popout_viewport = null
+	_popout_camera = null
+	popout_toggled.emit(false)
+
+
+func _on_h_selected(idx: int) -> void:
+	if _syncing_axes:
+		return
+	var h: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_T
+	var v: String = lens_v
+	projection_axes_requested.emit(h, v)
+
+
+func _on_v_selected(idx: int) -> void:
+	if _syncing_axes:
+		return
+	var v: String = AxisProjectionScript.AXES[idx] if idx >= 0 and idx < AxisProjectionScript.AXES.size() else AxisProjectionScript.AXIS_Y
+	var h: String = lens_h
+	projection_axes_requested.emit(h, v)
