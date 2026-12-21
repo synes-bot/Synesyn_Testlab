@@ -794,7 +794,13 @@ func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
 		var cid: String = str(entity.get("closure_id", ""))
 		var weight: Dictionary = entity.get("weight", {}) if typeof(entity.get("weight", {})) == TYPE_DICTIONARY else get_weight(cid)
 		return _make_closure_node(cid, weight, index)
-	return SandboxVisualsScript.make_chunk_node(entity, index)
+	# Soften CDCP envelopes when Weight is planar so they don't dominate W×Z / T×W.
+	var soft_bg: bool = (
+		_proj_h == AxisProjectionScript.AXIS_W
+		or _proj_v == AxisProjectionScript.AXIS_W
+		or _proj_preset != AxisProjectionScript.PRESET_MULTIPLANE
+	)
+	return SandboxVisualsScript.make_chunk_node(entity, index, soft_bg)
 
 
 func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> Node3D:

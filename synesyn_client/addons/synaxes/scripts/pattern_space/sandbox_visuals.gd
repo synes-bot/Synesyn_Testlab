@@ -69,15 +69,22 @@ static func halo_material(visual_state: String, dominant: String, override_delta
 	return material
 
 
-static func make_chunk_node(entity: Dictionary, index: int) -> Node3D:
+static func make_chunk_node(
+	entity: Dictionary,
+	index: int,
+	soft_background: bool = false
+) -> Node3D:
+	## CDCP manifold envelopes sit behind singulars and never occlude them.
 	var root := Node3D.new()
 	root.name = "Chunk_%d" % index
 	var angle: float = float(index) * 0.85
-	var radius: float = 2.5 + float(index % 4) * 0.65
-	root.position = Vector3(cos(angle) * radius, 0.35, sin(angle) * radius)
+	var radius: float = 2.15 + float(index % 4) * 0.48
+	# Push envelopes deeper (+Z away from camera) so singulars stay readable.
+	root.position = Vector3(cos(angle) * radius, 0.28, sin(angle) * radius + 2.4)
 	var mag: float = float(entity.get("effective_magnitude", 0.4))
 	var member_count: int = int(entity.get("member_count", entity.get("count", 2)))
-	var envelope_r: float = 0.55 + mag * 0.55 + float(mini(member_count, 8)) * 0.06
+	var envelope_r: float = 0.42 + mag * 0.38 + float(mini(member_count, 8)) * 0.04
+	var env_alpha: float = 0.18 if soft_background else 0.2
 	var envelope := MeshInstance3D.new()
 	envelope.name = "ClusterEnvelope"
 	var sphere := SphereMesh.new()
@@ -85,36 +92,42 @@ static func make_chunk_node(entity: Dictionary, index: int) -> Node3D:
 	sphere.height = envelope_r * 2.0
 	envelope.mesh = sphere
 	var env_mat := StandardMaterial3D.new()
-	env_mat.albedo_color = Color(0.22, 0.28, 0.48, 0.22)
+	env_mat.albedo_color = Color(0.22, 0.28, 0.48, env_alpha)
 	env_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	env_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	env_mat.render_priority = -2
 	env_mat.emission_enabled = true
 	env_mat.emission = Color(0.2, 0.26, 0.45)
-	env_mat.emission_energy = 0.25 + mag * 0.55
-	env_mat.roughness = 0.7
+	env_mat.emission_energy = 0.12 + mag * 0.28
+	env_mat.roughness = 0.75
+	env_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	envelope.material_override = env_mat
 	root.add_child(envelope)
 	var ring := MeshInstance3D.new()
 	ring.name = "ClusterRing"
 	var ring_mesh := SphereMesh.new()
-	ring_mesh.radius = envelope_r + 0.12
+	ring_mesh.radius = envelope_r + 0.1
 	ring_mesh.height = ring_mesh.radius * 2.0
 	ring.mesh = ring_mesh
-	ring.scale = Vector3(1.0, 0.16, 1.0)
+	ring.scale = Vector3(1.0, 0.14, 1.0)
 	var ring_mat := StandardMaterial3D.new()
-	ring_mat.albedo_color = Color(0.18, 0.22, 0.4, 0.55)
+	ring_mat.albedo_color = Color(0.18, 0.22, 0.4, 0.28 if soft_background else 0.36)
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	ring_mat.render_priority = -2
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring.material_override = ring_mat
 	root.add_child(ring)
 	var label := Label3D.new()
 	label.text = str(entity.get("badge", "chunk"))
-	label.font_size = 26
+	label.font_size = 24
 	label.outline_size = 8
-	label.modulate = Color(0.12, 0.14, 0.22, 1.0)
-	label.outline_modulate = Color(1, 1, 1, 0.85)
+	label.modulate = Color(0.16, 0.18, 0.26, 0.85)
+	label.outline_modulate = Color(1, 1, 1, 0.7)
 	label.pixel_size = 0.01
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = Vector3(0.0, envelope_r + 0.35, 0.0)
+	label.position = Vector3(0.0, envelope_r + 0.28, 0.0)
+	label.render_priority = -1
 	root.add_child(label)
 	var pick := StaticBody3D.new()
 	pick.name = "PickBody"
@@ -291,50 +304,55 @@ static func orient_bar_safe(bar: MeshInstance3D, from_pos: Vector3, to_pos: Vect
 
 static func make_weight_delta_bar(from_pos: Vector3, to_pos: Vector3) -> Array:
 	## Amber provisional ghost + warm connector from provisional → effective Weight.
+	## Drawn above chunk envelopes (render_priority 2) so Δ always reads on top.
 	if from_pos.distance_to(to_pos) < 0.015:
 		return []
 	var mid: Vector3 = (from_pos + to_pos) * 0.5
 	var dist: float = from_pos.distance_to(to_pos)
+	var amber := Color(0.92, 0.58, 0.08, 0.92)
 	var bar := MeshInstance3D.new()
 	bar.name = "WeightDeltaBar"
 	var box := BoxMesh.new()
-	box.size = Vector3(0.08, 0.08, maxf(dist, 0.06))
+	box.size = Vector3(0.045, 0.045, maxf(dist, 0.06))
 	bar.mesh = box
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.96, 0.62, 0.12, 0.88)
+	mat.albedo_color = amber
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.render_priority = 2
 	mat.emission_enabled = true
-	mat.emission = Color(0.95, 0.5, 0.08)
-	mat.emission_energy = 0.75
+	mat.emission = Color(0.92, 0.55, 0.08)
+	mat.emission_energy = 1.15
 	bar.material_override = mat
 	orient_bar_safe(bar, mid, to_pos)
 	var tick := MeshInstance3D.new()
 	tick.name = "WeightDeltaGhost"
 	var tick_mesh := SphereMesh.new()
-	tick_mesh.radius = 0.16
-	tick_mesh.height = 0.32
+	tick_mesh.radius = 0.18
+	tick_mesh.height = 0.36
 	tick.mesh = tick_mesh
 	tick.position = from_pos
 	var tick_mat := StandardMaterial3D.new()
-	tick_mat.albedo_color = Color(0.98, 0.72, 0.18, 0.55)
+	tick_mat.albedo_color = Color(0.92, 0.58, 0.08, 0.62)
 	tick_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	tick_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tick_mat.render_priority = 2
 	tick_mat.emission_enabled = true
-	tick_mat.emission = Color(0.92, 0.55, 0.1)
-	tick_mat.emission_energy = 0.9
+	tick_mat.emission = Color(0.92, 0.58, 0.08)
+	tick_mat.emission_energy = 1.2
 	tick.material_override = tick_mat
 	var tick_core := MeshInstance3D.new()
 	tick_core.name = "WeightDeltaGhostCore"
 	var core_mesh := SphereMesh.new()
-	core_mesh.radius = 0.07
-	core_mesh.height = 0.14
+	core_mesh.radius = 0.08
+	core_mesh.height = 0.16
 	tick_core.mesh = core_mesh
 	tick_core.position = from_pos
 	var core_mat := StandardMaterial3D.new()
-	core_mat.albedo_color = Color(1.0, 0.82, 0.28, 0.92)
+	core_mat.albedo_color = Color(1.0, 0.78, 0.22, 0.95)
 	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.render_priority = 2
 	tick_core.material_override = core_mat
 	return [bar, tick, tick_core]
 
