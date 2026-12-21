@@ -85,12 +85,23 @@ theme_override_constants/separation = 10
 [node name="Header" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "Weight Axis Sandbox"
+text = "Weight + Multiplane Z Sandbox"
 
 [node name="StatusLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
 layout_mode = 2
 autowrap_mode = 3
-text = "Closures: 0  |  Audit lens: OFF"
+text = "Closures: 0  |  Focus entities: 0  |  Audit: OFF"
+
+[node name="ZScaleLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Z 0.55 (between) · plane 2 · τ=0.00"
+
+[node name="ZScaleSlider" type="HSlider" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
+layout_mode = 2
+max_value = 1.0
+step = 0.01
+value = 0.55
 
 [node name="AuditLensToggle" type="CheckButton" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox"]
 layout_mode = 2

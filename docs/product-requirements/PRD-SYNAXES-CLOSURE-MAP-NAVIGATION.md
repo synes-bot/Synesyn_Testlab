@@ -1,10 +1,11 @@
 # PRD: SynAxes Four-Axis Closure Map Navigational System
 
-**Status:** Draft (Phase 1 Weight-axis slice in progress)  
+**Status:** Draft (Phase 1 Weight + Phase 2 multiplane Z in progress)  
 **Date:** 2026-12-21  
 **ADRs:** [0033](../architectural-decisions/0033-synaxes-stfx-lever-boundary.md),
 [0034](../architectural-decisions/0034-stfx-store-signal-and-ascription-levers.md),
-[0035](../architectural-decisions/0035-synaxes-weight-vector-and-overrides.md)
+[0035](../architectural-decisions/0035-synaxes-weight-vector-and-overrides.md),
+[0036](../architectural-decisions/0036-multiplane-snaps-and-z-zoom.md)
 
 ## Vision
 
@@ -26,5 +27,12 @@ explicitly distinct; disagreement between the two grids is a sense-making signal
 3. Clean 3D Pattern Space sandbox wired to live store signals/overrides with
    distinct visuals for provisional, human-ascribed, and hard-excluded closures.
 
-Later phases add multiplane Z snaps, the movable Window of Overton (T/Y), and
-cross-axis Proxistance without collapsing the dual-grid.
+## Phase 2 outcome (Multiplane Z)
+
+1. Kernel base-$b$ addressing parity and Lever 3 batch/occupancy HTTP endpoints.
+2. Multiplane camera rig with continuous Z dolly, hysteresis cross-fades, and
+   CDCP four-entity chunking ranked by effective Weight.
+3. Sandbox integration so Weight modulation and Z dolly operate together.
+
+Later phases add the movable Window of Overton (T/Y) and cross-axis Proxistance
+without collapsing the dual-grid.

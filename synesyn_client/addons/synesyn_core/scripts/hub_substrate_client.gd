@@ -361,6 +361,54 @@ func stfx_store_post_ascription(closure_id: String, ascription: Dictionary) -> D
 		body["ascription_id"] = String(ascription.get("ascription_id", "")).strip_edges()
 	return await _post_json(base_url.rstrip("/") + "/stfx-store/closures/" + cid + "/ascriptions", body)
 
+func closure_address_batch(
+	row_addrs: Array,
+	col_addrs: Array,
+	seed_spec: Dictionary = {},
+	pm1: bool = true,
+	include_lineage: bool = false
+) -> Dictionary:
+	var body := {
+		"row_addrs": row_addrs,
+		"col_addrs": col_addrs,
+		"pm1": pm1,
+		"include_lineage": include_lineage,
+	}
+	for key in ["seed_matrix", "lexicon", "family", "symbols", "depth"]:
+		if seed_spec.has(key):
+			body[key] = seed_spec[key]
+	if not body.has("lexicon"):
+		body["lexicon"] = "ifa_odu"
+	if not body.has("family") and not body.has("seed_matrix") and not body.has("symbols"):
+		body["family"] = "primary"
+	return await _post_json(base_url.rstrip("/") + "/closure/address/batch", body)
+
+func closure_occupancy_window(spec: Dictionary) -> Dictionary:
+	var body := {
+		"level": int(spec.get("level", 1)),
+		"prefix_row": spec.get("prefix_row", []) if typeof(spec.get("prefix_row", [])) == TYPE_ARRAY else [],
+		"prefix_col": spec.get("prefix_col", []) if typeof(spec.get("prefix_col", [])) == TYPE_ARRAY else [],
+		"base": int(spec.get("base", 4)),
+		"sparse": bool(spec.get("sparse", true)),
+	}
+	for key in ["row_addrs", "col_addrs", "uv", "seed_matrix", "lexicon", "family", "symbols", "depth"]:
+		if spec.has(key):
+			body[key] = spec[key]
+	return await _post_json(base_url.rstrip("/") + "/closure/occupancy/window", body)
+
+func closure_collapse(index: int, seed_spec: Dictionary = {}, depth: int = 3) -> Dictionary:
+	var body := {
+		"index": int(index),
+		"depth": int(depth),
+		"lexicon": str(seed_spec.get("lexicon", "ifa_odu")),
+		"family": str(seed_spec.get("family", "primary")),
+	}
+	if seed_spec.has("seed_matrix"):
+		body["seed_matrix"] = seed_spec["seed_matrix"]
+	if seed_spec.has("symbols"):
+		body["symbols"] = seed_spec["symbols"]
+	return await _post_json(base_url.rstrip("/") + "/closure/collapse", body)
+
 func stfx_store_export_legacy_memory() -> Dictionary:
 	return await _post_json(base_url.rstrip("/") + "/stfx-store/migrations/stfx-memory/export", {})
 

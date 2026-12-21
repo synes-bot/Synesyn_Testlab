@@ -99,7 +99,10 @@ Product: `docs/product-requirements/PRD-SYNAXES-CLOSURE-MAP-NAVIGATION.md`
 - [x] (client) `WeightVectorEngine` provisional vector + human override semantics.
 - [x] (client) Clean 3D Pattern Space Weight sandbox scene + Audit Lens.
 - [x] (tests) Hub pytest for signals/ascriptions; headless WeightVectorEngine invariants.
-- [ ] (later) Multiplane Z snaps, Window of Overton, cross-axis Proxistance (ADRs deferred).
+- [x] (Phase 2 / ADR 0036) `MultiplaneCameraRig` + Z dolly (`Singular ↔ Manifold`) with hysteresis.
+- [x] (Phase 2) CDCP four-entity `ChunkAggregator` ranked by effective Weight + drill-down.
+- [x] (Phase 2) Weight sandbox integrates multiplane Z + focus-frame chunking + salience bleed.
+- [ ] (later) Window of Overton (T/Y), cross-axis Proxistance (ADRs deferred).
 
 ## I) Navigable default path (PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH)
 Product plan: `docs/product-requirements/PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH.md`

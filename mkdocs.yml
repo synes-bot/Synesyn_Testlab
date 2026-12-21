@@ -196,3 +196,4 @@ nav:
           - "0033 — SynAxes vs STFX architectural boundary (levers vs mechanisms)": architectural-decisions/0033-synaxes-stfx-lever-boundary.md
           - "0034 — STFX Store signal read and ascription levers": architectural-decisions/0034-stfx-store-signal-and-ascription-levers.md
           - "0035 — SynAxes Weight vector, poles, and human override policy": architectural-decisions/0035-synaxes-weight-vector-and-overrides.md
+          - "0036 — Multiplane snap planes, Z dolly zoom, and CDCP chunking": architectural-decisions/0036-multiplane-snaps-and-z-zoom.md

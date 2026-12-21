@@ -1,15 +1,21 @@
 extends Control
-## Clean 3D Pattern Space sandbox for the Weight-axis thin vertical slice.
-## Free of legacy SynAxes 2D panel clutter. Talks to live stfx_store levers when
-## a Hub client is bound; otherwise accepts injected signal fixtures.
+## Clean 3D Pattern Space sandbox: Weight axis (Phase 1) + multiplane Z dolly
+## / CDCP four-entity chunking (Phase 2). Free of legacy 2D panel clutter.
 
 const WeightVectorEngineScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/weight_vector_engine.gd"
+)
+const MultiplaneCameraRigScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/multiplane_camera_rig.gd"
+)
+const ChunkAggregatorScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/chunk_aggregator.gd"
 )
 
 signal weight_updated(closure_id: String, weight: Dictionary)
 signal override_committed(closure_id: String, ascription: Dictionary)
 signal override_rejected(closure_id: String, reason: String)
+signal focal_plane_changed(plane_idx: int, z_scale: float)
 
 @onready var _viewport: SubViewport = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport
 @onready var _world_root: Node3D = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport/WorldRoot
@@ -18,6 +24,8 @@ signal override_rejected(closure_id: String, reason: String)
 @onready var _floor_plane: MeshInstance3D = $SandboxSplit/ViewportPane/SubViewportContainer/SubViewport/WorldRoot/FloorPlane
 @onready var _audit_toggle: CheckButton = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/AuditLensToggle
 @onready var _status_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/StatusLabel
+@onready var _z_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ZScaleLabel
+@onready var _z_slider: HSlider = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ZScaleSlider
 @onready var _selection_title: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/SelectionTitle
 @onready var _component_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/ComponentBreakdown
 @onready var _rules_label: Label = $SandboxSplit/InspectorPane/InspectorMargin/InspectorVBox/RuleReasons
@@ -39,9 +47,18 @@ var _show_gated: bool = false
 var _orbit_yaw: float = 0.35
 var _orbit_pitch: float = -0.55
 var _orbit_radius: float = 12.0
+var _rig: RefCounted = null
+var _prefix_row: Array = []
+var _prefix_col: Array = []
+var _occupancy_cells: Array = []
+var _focus_frame: Dictionary = {}
+var _seed_spec: Dictionary = {"lexicon": "ifa_odu", "family": "primary", "depth": 3}
 
 
 func _ready() -> void:
+	_rig = MultiplaneCameraRigScript.new()
+	_rig.configure(5, 0.08)
+	_rig.focal_plane_changed.connect(_on_focal_plane_changed)
 	_ensure_floor_plane()
 	if _audit_toggle:
 		_audit_toggle.toggled.connect(_on_audit_toggled)
@@ -49,9 +66,22 @@ func _ready() -> void:
 		_override_button.pressed.connect(_on_override_pressed)
 	if _revert_button:
 		_revert_button.pressed.connect(_on_revert_pressed)
+	if _z_slider:
+		_z_slider.value = _rig.z_scale
+		_z_slider.value_changed.connect(_on_z_slider_changed)
 	_update_inspector(null)
+	_refresh_z_label()
 	_apply_camera()
+	set_process(true)
 	set_process_input(true)
+
+
+func _process(delta: float) -> void:
+	if _rig == null:
+		return
+	_rig.tick(delta)
+	_orbit_radius = lerpf(18.0, 6.0, 1.0 - float(_rig.z_scale))
+	_apply_camera()
 
 
 func _ensure_floor_plane() -> void:
@@ -132,12 +162,9 @@ func apply_signal_fixtures(signals_list: Array, ascriptions_map: Dictionary = {}
 		_ascriptions_by_id[cid] = ascriptions
 		var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(ascriptions)
 		_weights_by_id[cid] = WeightVectorEngineScript.compute_from_signals(signals, {}, active)
+	await _refresh_occupancy_window()
 	_rebuild_visuals()
-	if _status_label:
-		_status_label.text = "Closures: %d  |  Audit lens: %s" % [
-			_weights_by_id.size(),
-			"ON" if _show_gated else "OFF",
-		]
+	_update_status()
 	return {"ok": true, "count": _weights_by_id.size(), "weights": _weights_by_id.duplicate(true)}
 
 
@@ -145,24 +172,173 @@ func get_weight(closure_id: String) -> Dictionary:
 	return _weights_by_id.get(closure_id, {}) if typeof(_weights_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
 
 
+func get_focus_frame() -> Dictionary:
+	return _focus_frame.duplicate(true)
+
+
+func set_z_scale(value: float) -> void:
+	if _rig == null:
+		return
+	_rig.set_z_scale(value)
+	if _z_slider:
+		_z_slider.set_value_no_signal(_rig.z_scale)
+	_refresh_z_label()
+	await _refresh_occupancy_window()
+	_rebuild_visuals()
+
+
+func _update_status() -> void:
+	if _status_label == null:
+		return
+	var entities: Array = _focus_frame.get("entities", []) if typeof(_focus_frame.get("entities", [])) == TYPE_ARRAY else []
+	_status_label.text = "Closures: %d  |  Focus entities: %d  |  Plane %d  |  Audit: %s" % [
+		_weights_by_id.size(),
+		entities.size(),
+		int(_rig.snap_plane_index) if _rig else 0,
+		"ON" if _show_gated else "OFF",
+	]
+
+
+func _refresh_z_label() -> void:
+	if _z_label == null or _rig == null:
+		return
+	var discrete: Dictionary = _rig.continuous_to_discrete()
+	_z_label.text = "Z %.2f (%s) · plane %d · τ=%.2f" % [
+		float(_rig.z_scale),
+		str(discrete.get("pole", "")),
+		int(_rig.snap_plane_index),
+		float(discrete.get("blend_tau", 0.0)),
+	]
+
+
+func _on_z_slider_changed(value: float) -> void:
+	await set_z_scale(value)
+
+
+func _on_focal_plane_changed(plane_idx: int, z_value: float) -> void:
+	focal_plane_changed.emit(plane_idx, z_value)
+	_refresh_z_label()
+	_update_status()
+
+
+func _refresh_occupancy_window() -> void:
+	_occupancy_cells = []
+	if _rig == null:
+		return
+	var discrete: Dictionary = _rig.continuous_to_discrete()
+	var level: int = maxi(1, int(discrete.get("level_lo", 1)) + 1)
+	if hub != null and hub.has_method("closure_occupancy_window"):
+		var uv_samples: Array = []
+		for i in range(16):
+			var t: float = float(i) / 16.0
+			uv_samples.append([t, t])
+			uv_samples.append([t, 1.0 - t])
+		var occ: Dictionary = await hub.closure_occupancy_window({
+			"level": level,
+			"prefix_row": _prefix_row,
+			"prefix_col": _prefix_col,
+			"base": 4,
+			"sparse": true,
+			"uv": uv_samples,
+			"lexicon": str(_seed_spec.get("lexicon", "ifa_odu")),
+			"family": str(_seed_spec.get("family", "primary")),
+		})
+		if bool(occ.get("ok", false)):
+			_occupancy_cells = occ.get("cells", []) if typeof(occ.get("cells", [])) == TYPE_ARRAY else []
+	# Offline fixture: fabricate up to 4 occupancy cells from weight ranks.
+	if _occupancy_cells.is_empty() and _weights_by_id.size() > 4:
+		for i in range(mini(4, _weights_by_id.size())):
+			_occupancy_cells.append({"row": i % 2, "col": int(i / 2), "count": 2})
+
+
 func _rebuild_visuals() -> void:
 	for child in _node_container.get_children():
 		child.queue_free()
 	_visual_nodes.clear()
+	var weighted: Array = []
+	for cid_any in _weights_by_id.keys():
+		weighted.append(_weights_by_id[cid_any])
+	_focus_frame = ChunkAggregatorScript.aggregate_focus_frame(
+		weighted,
+		occupancy_cells=_occupancy_cells,
+		prefix_row=_prefix_row,
+		prefix_col=_prefix_col,
+		show_gated=_show_gated
+	)
+	var entities: Array = _focus_frame.get("entities", []) if typeof(_focus_frame.get("entities", [])) == TYPE_ARRAY else []
 	var index: int = 0
-	var ids: Array = _weights_by_id.keys()
-	ids.sort()
-	for cid_any in ids:
-		var cid: String = String(cid_any)
-		var weight: Dictionary = _weights_by_id[cid]
-		var visual_state: String = str(weight.get("visual_state", WeightVectorEngineScript.VISUAL_PROVISIONAL))
-		if visual_state == WeightVectorEngineScript.VISUAL_HARD_EXCLUDED and not _show_gated:
+	for entity_any in entities:
+		if typeof(entity_any) != TYPE_DICTIONARY:
 			continue
-		var node: Node3D = _make_closure_node(cid, weight, index)
+		var entity: Dictionary = entity_any
+		var node: Node3D = _make_entity_node(entity, index)
 		_node_container.add_child(node)
-		_visual_nodes[cid] = node
+		var key: String = str(entity.get("closure_id", "chunk_%d" % index))
+		_visual_nodes[key] = node
 		index += 1
+	# Cross-plane salience bleed for Maximum-weight closures not in focus frame.
+	if _rig != null:
+		for cid_any in _weights_by_id.keys():
+			var cid: String = String(cid_any)
+			if _visual_nodes.has(cid):
+				continue
+			var weight: Dictionary = _weights_by_id[cid]
+			var effective: Dictionary = weight.get("effective", {}) if typeof(weight.get("effective", {})) == TYPE_DICTIONARY else {}
+			var mag: float = float(effective.get("magnitude", 0.0))
+			if _rig.should_salience_bleed(mag, 1):
+				var beacon: Node3D = _make_closure_node(cid, weight, index)
+				beacon.scale = Vector3.ONE * 0.55
+				_node_container.add_child(beacon)
+				_visual_nodes["bleed_%s" % cid] = beacon
+				index += 1
+	_update_status()
 	_apply_camera()
+
+
+func _make_entity_node(entity: Dictionary, index: int) -> Node3D:
+	if bool(entity.get("is_singular", false)):
+		var cid: String = str(entity.get("closure_id", ""))
+		var weight: Dictionary = entity.get("weight", {}) if typeof(entity.get("weight", {})) == TYPE_DICTIONARY else get_weight(cid)
+		return _make_closure_node(cid, weight, index)
+	# Manifold summary chunk
+	var root := Node3D.new()
+	root.name = "Chunk_%d" % index
+	var angle: float = float(index) * 0.85
+	var radius: float = 2.5 + float(index % 4) * 0.65
+	root.position = Vector3(cos(angle) * radius, 0.35, sin(angle) * radius)
+	var body := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	var mag: float = float(entity.get("effective_magnitude", 0.4))
+	box.size = Vector3(0.7 + mag * 0.4, 0.35, 0.7 + mag * 0.4)
+	body.mesh = box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.75, 0.78, 0.85, 0.85)
+	mat.emission_enabled = true
+	mat.emission = Color(0.55, 0.6, 0.75)
+	mat.emission_energy = 0.35 + mag
+	body.material_override = mat
+	root.add_child(body)
+	var label := Label3D.new()
+	label.text = str(entity.get("badge", "chunk"))
+	label.font_size = 26
+	label.outline_size = 6
+	label.pixel_size = 0.01
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = Vector3(0.0, 0.55, 0.0)
+	root.add_child(label)
+	var pick := StaticBody3D.new()
+	pick.name = "PickBody"
+	pick.collision_layer = 1
+	pick.input_ray_pickable = true
+	var shape := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = box.size
+	shape.shape = box_shape
+	pick.add_child(shape)
+	pick.set_meta("entity", entity)
+	pick.set_meta("closure_id", "")
+	root.add_child(pick)
+	return root
 
 
 func _make_closure_node(closure_id: String, weight: Dictionary, index: int) -> Node3D:
@@ -299,6 +475,7 @@ func _dominant_color(dominant: String) -> Color:
 func _on_audit_toggled(pressed: bool) -> void:
 	_show_gated = pressed
 	_rebuild_visuals()
+	_update_status()
 	if _selected_closure_id != "":
 		_update_inspector(get_weight(_selected_closure_id))
 
@@ -459,11 +636,17 @@ func _input(event: InputEvent) -> void:
 		_apply_camera()
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_orbit_radius = maxf(4.0, _orbit_radius - 0.6)
-			_apply_camera()
+			if event.shift_pressed and _rig != null:
+				await set_z_scale(_rig.z_scale - 0.05)
+			else:
+				_orbit_radius = maxf(4.0, _orbit_radius - 0.6)
+				_apply_camera()
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_orbit_radius = minf(28.0, _orbit_radius + 0.6)
-			_apply_camera()
+			if event.shift_pressed and _rig != null:
+				await set_z_scale(_rig.z_scale + 0.05)
+			else:
+				_orbit_radius = minf(28.0, _orbit_radius + 0.6)
+				_apply_camera()
 
 
 func _pick_at(screen_pos: Vector2) -> void:
@@ -485,6 +668,10 @@ func _pick_at(screen_pos: Vector2) -> void:
 	var collider: Object = hit.get("collider")
 	if collider == null:
 		return
+	if collider.has_meta("entity"):
+		var entity: Dictionary = collider.get_meta("entity")
+		await _drill_into_entity(entity)
+		return
 	var cid: String = ""
 	if collider.has_meta("closure_id"):
 		cid = String(collider.get_meta("closure_id"))
@@ -492,6 +679,21 @@ func _pick_at(screen_pos: Vector2) -> void:
 		cid = String(collider.get_parent().get_meta("closure_id"))
 	if not cid.is_empty():
 		select_closure(cid)
+
+
+func _drill_into_entity(entity: Dictionary) -> void:
+	if _rig == null:
+		return
+	var target: Dictionary = ChunkAggregatorScript.drill_down_target(entity, float(_rig.z_scale))
+	_prefix_row = target.get("prefix_row", []) if typeof(target.get("prefix_row", [])) == TYPE_ARRAY else []
+	_prefix_col = target.get("prefix_col", []) if typeof(target.get("prefix_col", [])) == TYPE_ARRAY else []
+	var cid: String = str(target.get("closure_id", ""))
+	await set_z_scale(float(target.get("target_z", 0.0)))
+	if not cid.is_empty():
+		select_closure(cid)
+		if hub != null and hub.has_method("closure_collapse"):
+			# Singular grain: collapse + signals already hydrated for Weight inspector.
+			await hub.closure_collapse(0, _seed_spec, int(_seed_spec.get("depth", 3)))
 
 
 func _apply_camera() -> void:

@@ -123,6 +123,7 @@
   - [x] provenance links
 - [x] (v1 Weight slice) Define `stfx.closure_signals.v1` derived read schema (ADR 0034 Lever 1)
 - [x] (v1 Weight slice) Define `stfx.ascription.v1` append-only override schema (ADR 0034 Lever 2)
+- [x] (Phase 2 / ADR 0034 Lever 3) Kernel base-`b` addressing parity in `stfx_core` + `/closure/address/batch` and `/closure/occupancy/window`
 - [x] (v0) Define artifact record schema:
   - [x] produced output reference
   - [x] input trace/context pack links

@@ -20,7 +20,15 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence
 
-from ..stfx_core import CDCPState, IFA_ODU, Lexicon, Seed
+from ..stfx_core import (
+	CDCPState,
+	IFA_ODU,
+	Lexicon,
+	Seed,
+	field_cells_batch,
+	index_to_address,
+	occupancy_prefix_window,
+)
 
 
 # Registry of available lexicons (bindings). Add new paradigms here without
@@ -148,3 +156,113 @@ class ClosureService:
 			},
 			"provenance": record.as_provenance(),
 		}
+
+	def address_batch(
+		self,
+		seed: Seed,
+		row_addrs: Sequence[Sequence[int]],
+		col_addrs: Sequence[Sequence[int]],
+		*,
+		pm1: bool = True,
+		include_lineage: bool = False,
+	) -> Dict[str, Any]:
+		"""ADR-002 Lever 3: bounded batch cell lookup without dense field alloc."""
+		rows = [list(addr) for addr in row_addrs]
+		cols = [list(addr) for addr in col_addrs]
+		if len(rows) != len(cols):
+			raise ValueError("row_addrs and col_addrs must have equal length")
+		if any(len(r) != len(c) for r, c in zip(rows, cols)):
+			raise ValueError("each row_addr/col_addr pair must have equal length")
+		if rows and any(len(r) != len(rows[0]) for r in rows):
+			raise ValueError("all addresses in a batch must share the same length k")
+		values = field_cells_batch(seed.as_list(), rows, cols, pm1=bool(pm1))
+		lineages: List[Dict[str, Any]] | None = None
+		if include_lineage:
+			lineages = []
+			for row_addr, col_addr in zip(rows, cols):
+				steps = []
+				sign = 1
+				for level, (rd, cd) in enumerate(zip(row_addr, col_addr)):
+					entry = int(seed.as_array()[int(rd), int(cd)])
+					entry_pm1 = 1 if entry == 1 else -1
+					sign *= entry_pm1
+					steps.append({
+						"level": level,
+						"row_digit": int(rd),
+						"col_digit": int(cd),
+						"seed_entry": entry_pm1 if pm1 else entry,
+						"cumulative_sign": sign if pm1 else (1 if sign > 0 else 0),
+					})
+				lineages.append({
+					"row_addr": list(row_addr),
+					"col_addr": list(col_addr),
+					"steps": steps,
+				})
+		return {
+			"ok": True,
+			"seed_fingerprint": seed.fingerprint(),
+			"values": [int(v) for v in values.tolist()],
+			"pm1": bool(pm1),
+			"count": int(values.shape[0]),
+			"lineages": lineages,
+		}
+
+	def occupancy_window(
+		self,
+		*,
+		row_addrs: Sequence[Sequence[int]] | None = None,
+		col_addrs: Sequence[Sequence[int]] | None = None,
+		level: int,
+		prefix_row: Sequence[int] = (),
+		prefix_col: Sequence[int] = (),
+		base: int = 4,
+		sparse: bool = True,
+		seed: Seed | None = None,
+		depth: int | None = None,
+		uv: Sequence[Sequence[float]] | None = None,
+	) -> Dict[str, Any]:
+		"""ADR-002 Lever 3: sparse occupancy over a base-b prefix window."""
+		resolved_rows: List[List[int]]
+		resolved_cols: List[List[int]]
+		if row_addrs is not None and col_addrs is not None:
+			resolved_rows = [list(addr) for addr in row_addrs]
+			resolved_cols = [list(addr) for addr in col_addrs]
+		elif uv is not None:
+			# Map unit-square uv samples into base-b digit addresses at `level`.
+			level_i = int(level)
+			base_i = int(base)
+			if level_i < 1:
+				raise ValueError("level must be >= 1 when deriving addresses from uv")
+			resolved_rows = []
+			resolved_cols = []
+			side = base_i ** level_i
+			for point in uv:
+				if not isinstance(point, (list, tuple)) or len(point) != 2:
+					raise ValueError("uv entries must be [u, v] pairs")
+				u = float(point[0])
+				v = float(point[1])
+				u = min(max(u, 0.0), 0.999999)
+				v = min(max(v, 0.0), 0.999999)
+				row_i = int(u * side)
+				col_i = int(v * side)
+				# depth = level - 1 for index_to_address k = depth + 1.
+				resolved_rows.append(list(index_to_address(row_i, level_i - 1, base_i)))
+				resolved_cols.append(list(index_to_address(col_i, level_i - 1, base_i)))
+		else:
+			raise ValueError("provide row_addrs/col_addrs or uv samples")
+
+		result = occupancy_prefix_window(
+			resolved_rows,
+			resolved_cols,
+			level=int(level),
+			prefix_row=prefix_row,
+			prefix_col=prefix_col,
+			base=int(base),
+		)
+		out = result.as_dict(sparse=bool(sparse))
+		out["ok"] = True
+		if seed is not None:
+			out["seed_fingerprint"] = seed.fingerprint()
+		if depth is not None:
+			out["depth"] = int(depth)
+		return out

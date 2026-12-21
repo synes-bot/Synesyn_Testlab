@@ -62,12 +62,15 @@ def boolean_tensor_product(matrix: np.ndarray, seed: np.ndarray) -> np.ndarray:
     return new_matrix
 
 
-def expand_seed_matrix(seed_matrix: List[List[int]], depth: int) -> np.ndarray:
+def expand_seed_matrix(seed_matrix: List[List[int]], depth: int, *, pm1: bool = False) -> np.ndarray:
     """Recursively apply the Boolean Tensor Product ``depth`` times.
 
     ``depth`` is the SCALE / TimeLens parameter. Side length grows as
-    ``seed_side ** (depth + 1)``.
+    ``seed_side ** (depth + 1)``. With ``pm1=True`` the field is returned in
+    the +-1 view (0 -> -1, 1 -> +1); the default 0/1 output is unchanged.
     """
+    if pm1:
+        return bits_to_pm1(expand_seed_matrix(seed_matrix, depth))
     if int(depth) < 0:
         raise ValueError("depth must be >= 0")
     seed = np.array(seed_matrix, dtype=int)
@@ -75,6 +78,122 @@ def expand_seed_matrix(seed_matrix: List[List[int]], depth: int) -> np.ndarray:
     for _ in range(int(depth)):
         matrix = boolean_tensor_product(matrix, seed)
     return matrix
+
+
+# --- +-1 view and O(k) base-s hierarchical addressing -----------------------
+#
+# In the +-1 encoding (0 -> -1, 1 -> +1) the Boolean Tensor Product is the
+# ordinary Kronecker product, so M_d = S (x) S (x) ... (x) S (k = depth + 1
+# factors). Because the accumulator is the OUTER operand, the most significant
+# base-s digit of a row/column index selects the entry of the OUTERMOST factor.
+# Hence cell (i, j) = prod_t S[r_t, c_t] over the k digit pairs: O(k) work.
+
+def _as_bit_seed(seed_matrix: Any) -> np.ndarray:
+    seed = np.array(seed_matrix, dtype=int)
+    if seed.ndim != 2 or seed.shape[0] != seed.shape[1] or seed.shape[0] < 1:
+        raise ValueError("seed must be a non-empty square matrix")
+    if not np.isin(seed, (0, 1)).all():
+        raise ValueError("seed values must be 0 or 1")
+    return seed
+
+
+def bits_to_pm1(arr: np.ndarray) -> np.ndarray:
+    """Map {0, 1} -> {-1, +1} (int dtype). Raises ValueError on other values."""
+    a = np.asarray(arr)
+    if not np.isin(a, (0, 1)).all():
+        raise ValueError("bits_to_pm1 expects values in {0, 1}")
+    return (2 * a.astype(int) - 1).astype(int)
+
+
+def pm1_to_bits(arr: np.ndarray) -> np.ndarray:
+    """Map {-1, +1} -> {0, 1} (int dtype). Raises ValueError on other values."""
+    a = np.asarray(arr)
+    if not np.isin(a, (-1, 1)).all():
+        raise ValueError("pm1_to_bits expects values in {-1, 1}")
+    return ((a.astype(int) + 1) // 2).astype(int)
+
+
+def index_to_address(index: int, depth: int, base: int = 4) -> Tuple[int, ...]:
+    """Integer index -> k = depth + 1 base-`base` digits, most significant first."""
+    index, depth, base = int(index), int(depth), int(base)
+    if depth < 0:
+        raise ValueError("depth must be >= 0")
+    if base < 2:
+        raise ValueError("base must be >= 2")
+    k = depth + 1
+    if not 0 <= index < base ** k:
+        raise ValueError(f"index must satisfy 0 <= index < {base}**{k}")
+    digits = [0] * k
+    for t in range(k - 1, -1, -1):
+        index, digits[t] = divmod(index, base)
+    return tuple(digits)
+
+
+def address_to_index(address: Sequence[int], base: int = 4) -> int:
+    """Inverse of ``index_to_address`` (digits most significant first)."""
+    base = int(base)
+    if base < 2:
+        raise ValueError("base must be >= 2")
+    if len(address) == 0:
+        raise ValueError("address must be non-empty")
+    index = 0
+    for d in address:
+        d = int(d)
+        if not 0 <= d < base:
+            raise ValueError(f"address digits must satisfy 0 <= d < {base}")
+        index = index * base + d
+    return index
+
+
+def _check_addr(addr: Sequence[int], s: int) -> Tuple[int, ...]:
+    if len(addr) == 0:
+        raise ValueError("address must be non-empty")
+    out = tuple(int(d) for d in addr)
+    if any(not 0 <= d < s for d in out):
+        raise ValueError(f"address digits must satisfy 0 <= d < {s}")
+    return out
+
+
+def cell_at_address(seed_matrix: Any, row_addr: Sequence[int], col_addr: Sequence[int],
+                    *, pm1: bool = False) -> int:
+    """O(k) lookup of one field cell from hierarchical digit addresses.
+
+    ``row_addr`` and ``col_addr`` are equal-length (k >= 1) base-s digit
+    sequences, outermost first, for an s x s seed; depth = k - 1.
+    """
+    sp = bits_to_pm1(_as_bit_seed(seed_matrix))
+    s = sp.shape[0]
+    r, c = _check_addr(row_addr, s), _check_addr(col_addr, s)
+    if len(r) != len(c):
+        raise ValueError("row_addr and col_addr must have equal length")
+    v = 1
+    for rt, ct in zip(r, c):
+        v *= int(sp[rt, ct])
+    return v if pm1 else (v + 1) // 2
+
+
+def cell_at(seed_matrix: Any, row: int, col: int, depth: int, *, pm1: bool = False) -> int:
+    """O(k) lookup of field cell (row, col) at ``depth`` without materialising it."""
+    s = _as_bit_seed(seed_matrix).shape[0]
+    return cell_at_address(seed_matrix, index_to_address(row, depth, s),
+                           index_to_address(col, depth, s), pm1=pm1)
+
+
+def row_at_address(seed_matrix: Any, row_addr: Sequence[int], *, pm1: bool = False) -> np.ndarray:
+    """One field row (length s**k) as the 1D Kronecker product of the k seed rows."""
+    sp = bits_to_pm1(_as_bit_seed(seed_matrix))
+    r = _check_addr(row_addr, sp.shape[0])
+    vec = sp[r[0]].copy()
+    for rt in r[1:]:
+        vec = np.kron(vec, sp[rt])
+    vec = vec.astype(int)
+    return vec if pm1 else pm1_to_bits(vec)
+
+
+def row_at(seed_matrix: Any, row: int, depth: int, *, pm1: bool = False) -> np.ndarray:
+    """One field row by integer index at ``depth`` without materialising the field."""
+    s = _as_bit_seed(seed_matrix).shape[0]
+    return row_at_address(seed_matrix, index_to_address(row, depth, s), pm1=pm1)
 
 
 def complementarity_report(matrix: np.ndarray) -> Dict[str, Any]:

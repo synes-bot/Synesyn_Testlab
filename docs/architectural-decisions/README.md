@@ -45,3 +45,4 @@ add a new ADR and mark the old one `Superseded by NNNN`.
 | [0033](0033-synaxes-stfx-lever-boundary.md) | SynAxes vs STFX architectural boundary (levers vs mechanisms) | Accepted | 2026-12-21 |
 | [0034](0034-stfx-store-signal-and-ascription-levers.md) | STFX Store signal read and ascription levers | Accepted (Phase 1: Levers 1 & 2) | 2026-12-21 |
 | [0035](0035-synaxes-weight-vector-and-overrides.md) | SynAxes Weight vector, poles, and human override policy | Accepted (Phase 1 thin vertical slice) | 2026-12-21 |
+| [0036](0036-multiplane-snaps-and-z-zoom.md) | Multiplane snap planes, Z dolly zoom, and CDCP four-entity chunking | Accepted (Phase 2) | 2026-12-21 |
