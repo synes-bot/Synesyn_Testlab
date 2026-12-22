@@ -42,3 +42,9 @@ add a new ADR and mark the old one `Superseded by NNNN`.
 | [0030](0030-story-stage-motion-and-imagery-layers.md) | Story Stage motion and imagery are coordinated opt-in layers | Proposed | 2026-09-24 |
 | [0031](0031-spoken-line-carries-its-resolved-voice.md) | A spoken line carries the voice it was resolved with | Accepted | 2026-10-31 |
 | [0032](0032-stfx-naming-for-kernel-memory-and-store.md) | Rename `artrhythmetic_*` kernel, memory, and store to `stfx` | Accepted | 2026-11-01 |
+| [0033](0033-synaxes-stfx-lever-boundary.md) | SynAxes vs STFX architectural boundary (levers vs mechanisms) | Accepted | 2026-12-21 |
+| [0034](0034-stfx-store-signal-and-ascription-levers.md) | STFX Store signal read and ascription levers | Accepted (Phase 1: Levers 1 & 2) | 2026-12-21 |
+| [0035](0035-synaxes-weight-vector-and-overrides.md) | SynAxes Weight vector, poles, and human override policy | Accepted (Phase 1 thin vertical slice) | 2026-12-21 |
+| [0036](0036-multiplane-snaps-and-z-zoom.md) | Multiplane snap planes, Z dolly zoom, and CDCP four-entity chunking | Accepted (Phase 2) | 2026-12-21 |
+| [0037](0037-window-of-overton-and-t-axis.md) | Movable Window of Overton HUD and bidirectional T-axis scrubbing | Accepted (Phase 3) | 2026-12-21 |
+| [0038](0038-proxistance-y-axis-and-dual-grid.md) | Y-axis stratification, cross-axis Proxistance, and dual-grid tension | Accepted (Phase 4) | 2026-12-21 |

@@ -142,6 +142,7 @@ nav:
           - "ScenSyn story session": product-requirements/PRD-SCENSYN-STORY-SESSION.md
           - "Workshop Catalyst facilitation": product-requirements/PRD-SCENSYN-WORKSHOP-CATALYST.md
           - "SynAxes Closure Map orientation tags and coverage": product-requirements/PRD-SYNAXES-CLOSURE-MAP-ORIENTATION.md
+          - "SynAxes Closure Map navigational system": product-requirements/PRD-SYNAXES-CLOSURE-MAP-NAVIGATION.md
           - "SynAxes navigable default path (latent reality → holds)": product-requirements/PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH.md
           - "SynTree Context Graph": product-requirements/PRD-SYNTREE-CONTEXT-GRAPH.md
           - "Workshop Catalyst Closure Audit stage": product-requirements/PRD-WORKSHOP-CATALYST-CLOSURE-AUDIT.md
@@ -192,3 +193,9 @@ nav:
           - "0030 — Story Stage motion and imagery layers": architectural-decisions/0030-story-stage-motion-and-imagery-layers.md
           - "0031 — A spoken line carries the voice it was resolved with": architectural-decisions/0031-spoken-line-carries-its-resolved-voice.md
           - "0032 — Rename `artrhythmetic_*` kernel, memory, and store to `stfx`": architectural-decisions/0032-stfx-naming-for-kernel-memory-and-store.md
+          - "0033 — SynAxes vs STFX architectural boundary (levers vs mechanisms)": architectural-decisions/0033-synaxes-stfx-lever-boundary.md
+          - "0034 — STFX Store signal read and ascription levers": architectural-decisions/0034-stfx-store-signal-and-ascription-levers.md
+          - "0035 — SynAxes Weight vector, poles, and human override policy": architectural-decisions/0035-synaxes-weight-vector-and-overrides.md
+          - "0036 — Multiplane snap planes, Z dolly zoom, and CDCP chunking": architectural-decisions/0036-multiplane-snaps-and-z-zoom.md
+          - "0037 — Movable Window of Overton HUD and bidirectional T-axis": architectural-decisions/0037-window-of-overton-and-t-axis.md
+          - "0038 — Y-axis stratification, Proxistance, and dual-grid tension": architectural-decisions/0038-proxistance-y-axis-and-dual-grid.md

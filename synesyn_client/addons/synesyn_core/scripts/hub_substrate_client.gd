@@ -315,6 +315,126 @@ func stfx_store_commit_closure(payload: Dictionary, provenance: Dictionary = {})
 	}
 	return await _post_json(base_url.rstrip("/") + "/stfx-store/closures/commit", body)
 
+func stfx_store_get_closure_signals(closure_id: String) -> Dictionary:
+	var cid := String(closure_id).strip_edges()
+	if cid.is_empty():
+		return {"ok": false, "error": "closure_id is required"}
+	return await _get_json(base_url.rstrip("/") + "/stfx-store/closures/" + cid + "/signals")
+
+func stfx_store_get_closure_signals_batch(
+	closure_ids: Array,
+	admissibility_override: Variant = null
+) -> Dictionary:
+	var ids: Array = []
+	for item in closure_ids:
+		var cid := String(item).strip_edges()
+		if not cid.is_empty():
+			ids.append(cid)
+	var body := {"closure_ids": ids}
+	if admissibility_override != null and typeof(admissibility_override) == TYPE_DICTIONARY:
+		body["admissibility_override"] = admissibility_override
+	return await _post_json(base_url.rstrip("/") + "/stfx-store/closures/signals/batch", body)
+
+func stfx_store_list_ascriptions(closure_id: String, kind: String = "") -> Dictionary:
+	var cid := String(closure_id).strip_edges()
+	if cid.is_empty():
+		return {"ok": false, "error": "closure_id is required"}
+	var url := base_url.rstrip("/") + "/stfx-store/closures/" + cid + "/ascriptions"
+	var kind_clean := String(kind).strip_edges()
+	if not kind_clean.is_empty():
+		url += "?kind=" + kind_clean.uri_encode()
+	return await _get_json(url)
+
+func stfx_store_post_ascription(closure_id: String, ascription: Dictionary) -> Dictionary:
+	var cid := String(closure_id).strip_edges()
+	if cid.is_empty():
+		return {"ok": false, "error": "closure_id is required"}
+	var body := {
+		"kind": String(ascription.get("kind", "")).strip_edges(),
+		"by": ascription.get("by", {}) if typeof(ascription.get("by", {})) == TYPE_DICTIONARY else {},
+		"payload": ascription.get("payload", {}) if typeof(ascription.get("payload", {})) == TYPE_DICTIONARY else {},
+		"rationale": String(ascription.get("rationale", "")).strip_edges(),
+	}
+	if ascription.has("prev_ascription_id") and ascription.get("prev_ascription_id") != null:
+		body["prev_ascription_id"] = String(ascription.get("prev_ascription_id", ""))
+	if String(ascription.get("ascription_id", "")).strip_edges() != "":
+		body["ascription_id"] = String(ascription.get("ascription_id", "")).strip_edges()
+	return await _post_json(base_url.rstrip("/") + "/stfx-store/closures/" + cid + "/ascriptions", body)
+
+func closure_address_batch(
+	row_addrs: Array,
+	col_addrs: Array,
+	seed_spec: Dictionary = {},
+	pm1: bool = true,
+	include_lineage: bool = false
+) -> Dictionary:
+	var body := {
+		"row_addrs": row_addrs,
+		"col_addrs": col_addrs,
+		"pm1": pm1,
+		"include_lineage": include_lineage,
+	}
+	for key in ["seed_matrix", "lexicon", "family", "symbols", "depth"]:
+		if seed_spec.has(key):
+			body[key] = seed_spec[key]
+	if not body.has("lexicon"):
+		body["lexicon"] = "ifa_odu"
+	if not body.has("family") and not body.has("seed_matrix") and not body.has("symbols"):
+		body["family"] = "primary"
+	return await _post_json(base_url.rstrip("/") + "/closure/address/batch", body)
+
+func closure_occupancy_window(spec: Dictionary) -> Dictionary:
+	var body := {
+		"level": int(spec.get("level", 1)),
+		"prefix_row": spec.get("prefix_row", []) if typeof(spec.get("prefix_row", [])) == TYPE_ARRAY else [],
+		"prefix_col": spec.get("prefix_col", []) if typeof(spec.get("prefix_col", [])) == TYPE_ARRAY else [],
+		"base": int(spec.get("base", 4)),
+		"sparse": bool(spec.get("sparse", true)),
+	}
+	for key in ["row_addrs", "col_addrs", "uv", "seed_matrix", "lexicon", "family", "symbols", "depth"]:
+		if spec.has(key):
+			body[key] = spec[key]
+	return await _post_json(base_url.rstrip("/") + "/closure/occupancy/window", body)
+
+func closure_reanchor(spec: Dictionary) -> Dictionary:
+	## ADR-0037 / Lever 4: spawn fresh expansion with parent-anchor provenance.
+	var body := {
+		"parent_closure_id": str(spec.get("parent_closure_id", "")).strip_edges(),
+		"parent_content_hash": str(spec.get("parent_content_hash", "")).strip_edges(),
+		"depth": int(spec.get("depth", 3)),
+		"lexicon": str(spec.get("lexicon", "ifa_odu")),
+		"family": str(spec.get("family", "")),
+	}
+	if spec.has("parent_address"):
+		body["parent_address"] = spec["parent_address"]
+	if spec.has("seed_spec"):
+		body["seed_spec"] = spec["seed_spec"]
+	if spec.has("seed_matrix"):
+		body["seed_matrix"] = spec["seed_matrix"]
+	if spec.has("symbols"):
+		body["symbols"] = spec["symbols"]
+	if spec.has("reanchored_by"):
+		body["reanchored_by"] = spec["reanchored_by"]
+	return await _post_json(base_url.rstrip("/") + "/closure/reanchor", body)
+
+func closure_lineage(spec: Dictionary) -> Dictionary:
+	## ADR-0038 / Lever 5: read-only inward lineage (never negative depth).
+	var body := {
+		"row_addr": spec.get("row_addr", []) if typeof(spec.get("row_addr", [])) == TYPE_ARRAY else [],
+		"col_addr": spec.get("col_addr", []) if typeof(spec.get("col_addr", [])) == TYPE_ARRAY else [],
+		"include_twins": bool(spec.get("include_twins", false)),
+		"pm1": bool(spec.get("pm1", true)),
+		"lexicon": str(spec.get("lexicon", "ifa_odu")),
+		"family": str(spec.get("family", "primary")),
+	}
+	if spec.has("seed_matrix"):
+		body["seed_matrix"] = spec["seed_matrix"]
+	if spec.has("symbols"):
+		body["symbols"] = spec["symbols"]
+	if spec.has("depth"):
+		body["depth"] = maxi(0, int(spec.get("depth", 0)))
+	return await _post_json(base_url.rstrip("/") + "/closure/lineage", body)
+
 func stfx_store_export_legacy_memory() -> Dictionary:
 	return await _post_json(base_url.rstrip("/") + "/stfx-store/migrations/stfx-memory/export", {})
 
@@ -781,9 +901,40 @@ func closure_field(lexicon: String = "ifa_odu", family: String = "", depth: int 
 	var payload := _closure_seed_payload(lexicon, family, depth, seed_matrix, symbols)
 	return await _post_json(base_url.rstrip("/") + "/closure/field", payload)
 
-func closure_collapse(index: int, lexicon: String = "ifa_odu", family: String = "", depth: int = 3, seed_matrix: Array = [], symbols: Array = []) -> Dictionary:
-	var payload := _closure_seed_payload(lexicon, family, depth, seed_matrix, symbols)
-	payload["index"] = int(index)
+func closure_collapse(
+	index: int,
+	seed_spec_or_lexicon: Variant = "ifa_odu",
+	depth_or_family: Variant = "",
+	maybe_depth: Variant = 3,
+	seed_matrix: Array = [],
+	symbols: Array = []
+) -> Dictionary:
+	## Canonical collapse: accepts either a seed_spec Dictionary (SynAxes) or
+	## lexicon/family/depth positional args (SynPunkt / legacy callers).
+	var payload: Dictionary = {}
+	if typeof(seed_spec_or_lexicon) == TYPE_DICTIONARY:
+		var seed_spec: Dictionary = seed_spec_or_lexicon
+		var depth_i: int = 3
+		if typeof(depth_or_family) == TYPE_INT or typeof(depth_or_family) == TYPE_FLOAT:
+			depth_i = int(depth_or_family)
+		else:
+			depth_i = int(seed_spec.get("depth", 3))
+		payload = {
+			"index": int(index),
+			"depth": depth_i,
+			"lexicon": str(seed_spec.get("lexicon", "ifa_odu")),
+			"family": str(seed_spec.get("family", "primary")),
+		}
+		if seed_spec.has("seed_matrix"):
+			payload["seed_matrix"] = seed_spec["seed_matrix"]
+		if seed_spec.has("symbols"):
+			payload["symbols"] = seed_spec["symbols"]
+	else:
+		var lexicon: String = str(seed_spec_or_lexicon)
+		var family: String = str(depth_or_family)
+		var depth_i2: int = int(maybe_depth) if maybe_depth != null else 3
+		payload = _closure_seed_payload(lexicon, family, depth_i2, seed_matrix, symbols)
+		payload["index"] = int(index)
 	return await _post_json(base_url.rstrip("/") + "/closure/collapse", payload)
 
 func closure_twin(index: int, lexicon: String = "ifa_odu", family: String = "", depth: int = 3, seed_matrix: Array = [], symbols: Array = []) -> Dictionary:

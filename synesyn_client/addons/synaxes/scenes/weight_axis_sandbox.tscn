@@ -1,0 +1,453 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://addons/synaxes/scripts/pattern_space/weight_axis_sandbox.gd" id="1_sandbox"]
+
+[sub_resource type="Environment" id="Environment_white"]
+background_mode = 1
+background_color = Color(0.905882, 0.92549, 0.952941, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.933333, 0.94902, 0.968627, 1)
+ambient_light_energy = 0.68
+tonemap_mode = 2
+tonemap_exposure = 0.9
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_overton_frame"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.321569, 0.368627, 0.439216, 0.35)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[node name="WeightAxisSandbox" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_sandbox")
+
+[node name="SandboxSplit" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="ViewportPane" type="MarginContainer" parent="SandboxSplit"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 0
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 0
+theme_override_constants/margin_bottom = 0
+
+[node name="ViewportStack" type="Control" parent="SandboxSplit/ViewportPane"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="SubViewportContainer" type="SubViewportContainer" parent="SandboxSplit/ViewportPane/ViewportStack"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer"]
+handle_input_locally = true
+size = Vector2i(1280, 720)
+render_target_update_mode = 4
+
+[node name="WorldRoot" type="Node3D" parent="SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport"]
+
+[node name="Camera3D" type="Camera3D" parent="SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot"]
+transform = Transform3D(1, 0, 0, 0, 0.707107, 0.707107, 0, -0.707107, 0.707107, 0, 8, 10)
+current = true
+fov = 55.0
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot"]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 8, 0)
+shadow_enabled = false
+light_energy = 0.85
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot"]
+environment = SubResource("Environment_white")
+
+[node name="FloorPlane" type="MeshInstance3D" parent="SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.02, 0)
+
+[node name="NodeContainer" type="Node3D" parent="SandboxSplit/ViewportPane/ViewportStack/SubViewportContainer/SubViewport/WorldRoot"]
+
+[node name="OvertonHudOverlay" type="Control" parent="SandboxSplit/ViewportPane/ViewportStack"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="OvertonFrame" type="Panel" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -140.0
+offset_top = -100.0
+offset_right = 140.0
+offset_bottom = 100.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_overton_frame")
+
+[node name="CornerTL" type="ColorRect" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 72.0
+offset_bottom = 26.0
+mouse_filter = 2
+color = Color(0.22, 0.26, 0.34, 0.7)
+
+[node name="CornerTLVert" type="ColorRect" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 26.0
+offset_bottom = 72.0
+mouse_filter = 2
+color = Color(0.22, 0.26, 0.34, 0.7)
+
+[node name="CornerTR" type="ColorRect" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -72.0
+offset_top = 24.0
+offset_right = -24.0
+offset_bottom = 26.0
+grow_horizontal = 0
+mouse_filter = 2
+color = Color(0.22, 0.26, 0.34, 0.7)
+
+[node name="CornerTRVert" type="ColorRect" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -26.0
+offset_top = 24.0
+offset_right = -24.0
+offset_bottom = 72.0
+grow_horizontal = 0
+mouse_filter = 2
+color = Color(0.22, 0.26, 0.34, 0.7)
+
+[node name="CornerBL" type="ColorRect" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -26.0
+offset_right = 72.0
+offset_bottom = -24.0
+grow_vertical = 0
+mouse_filter = 2
+color = Color(0.22, 0.26, 0.34, 0.7)
+
+[node name="CornerBLVert" type="ColorRect" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -72.0
+offset_right = 26.0
+offset_bottom = -24.0
+grow_vertical = 0
+mouse_filter = 2
+color = Color(0.22, 0.26, 0.34, 0.7)
+
+[node name="CornerBR" type="ColorRect" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -72.0
+offset_top = -26.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+color = Color(0.22, 0.26, 0.34, 0.7)
+
+[node name="CornerBRVert" type="ColorRect" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -26.0
+offset_top = -72.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+color = Color(0.22, 0.26, 0.34, 0.7)
+
+[node name="OvertonHudLabel" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -280.0
+offset_top = 28.0
+offset_right = 280.0
+offset_bottom = 52.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.2, 0.28, 0.85)
+theme_override_font_sizes/font_size = 14
+text = "Overton  ·  (none)  ·  depth 0  ·  T×Y"
+horizontal_alignment = 1
+
+[node name="PoleLeft" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 4
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = 18.0
+offset_top = -12.0
+offset_right = 120.0
+offset_bottom = 12.0
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
+theme_override_font_sizes/font_size = 13
+text = "Past"
+vertical_alignment = 1
+
+[node name="PoleRight" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -140.0
+offset_top = -12.0
+offset_right = -24.0
+offset_bottom = 12.0
+grow_horizontal = 0
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
+theme_override_font_sizes/font_size = 13
+text = "Future"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="PoleTop" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -80.0
+offset_top = 88.0
+offset_right = 80.0
+offset_bottom = 110.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
+theme_override_font_sizes/font_size = 13
+text = "Distal"
+horizontal_alignment = 1
+
+[node name="PoleBottom" type="Label" parent="SandboxSplit/ViewportPane/ViewportStack/OvertonHudOverlay"]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -80.0
+offset_top = -36.0
+offset_right = 80.0
+offset_bottom = -14.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.2, 0.22, 0.3, 0.8)
+theme_override_font_sizes/font_size = 13
+text = "Deep"
+horizontal_alignment = 1
+
+[node name="InspectorPane" type="PanelContainer" parent="SandboxSplit"]
+visible = false
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -356.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = -16.0
+grow_horizontal = 0
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="InspectorMargin" type="MarginContainer" parent="SandboxSplit/InspectorPane"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
+
+[node name="InspectorScroll" type="ScrollContainer" parent="SandboxSplit/InspectorPane/InspectorMargin"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="InspectorVBox" type="VBoxContainer" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Header" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Closure Map"
+
+[node name="StatusLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Closures: 0  ·  Focus: 0  ·  Audit: OFF"
+
+[node name="OvertonLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Window of Overton · Now · no anchor"
+
+[node name="TAxisLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "T 0.00 (Now) · Past ↔ Future"
+
+[node name="TAxisSlider" type="HSlider" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+min_value = -1.0
+max_value = 1.0
+step = 0.01
+value = 0.0
+
+[node name="YAxisLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Y 0.00 (Horizon) · Distal / Deep"
+
+[node name="YAxisSlider" type="HSlider" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+min_value = -1.0
+max_value = 1.0
+step = 0.01
+value = 0.0
+
+[node name="ZScaleLabel" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Z 0.55 (between) · grain plane 2"
+
+[node name="ZScaleSlider" type="HSlider" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+max_value = 1.0
+step = 0.01
+value = 0.55
+
+[node name="SelectionTitle" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "No closure selected"
+
+[node name="ComponentBreakdown" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "Select a closure in the field."
+
+[node name="RuleReasons" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = ""
+
+[node name="RationaleEdit" type="TextEdit" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+custom_minimum_size = Vector2(0, 90)
+layout_mode = 2
+placeholder_text = "Human ascription rationale (required)"
+wrap_mode = 1
+
+[node name="OverrideRow" type="HBoxContainer" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="MagnitudeSlider" type="HSlider" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 1.0
+step = 0.01
+value = 0.5
+
+[node name="MagnitudeReadout" type="Label" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow"]
+custom_minimum_size = Vector2(88, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "M 0.50"
+vertical_alignment = 1
+
+[node name="OverrideButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow"]
+layout_mode = 2
+disabled = true
+text = "Override"
+
+[node name="RevertButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/OverrideRow"]
+layout_mode = 2
+disabled = true
+text = "Revert"
+
+[node name="QuarantineRow" type="HBoxContainer" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="QuarantineButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/QuarantineRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+text = "Quarantine"
+
+[node name="ReleaseQuarantineButton" type="Button" parent="SandboxSplit/InspectorPane/InspectorMargin/InspectorScroll/InspectorVBox/QuarantineRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+text = "Restore"

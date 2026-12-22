@@ -25,7 +25,7 @@ def build_relation_index(
 			if not isinstance(rel, dict):
 				continue
 			rel_type = str(rel.get("type", "")).strip().lower()
-			target = str(rel.get("target", "")).strip()
+			target = str(rel.get("target") or rel.get("to") or "").strip()
 			if not rel_type or not target or not record_id:
 				continue
 			edge = {

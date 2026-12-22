@@ -6,6 +6,8 @@ SynAxes is the **Synthesize** layer of the Synesyn stack: import material, disco
 
 **Status:** V1 complete (import → embed → discover → curate → commit). V2 is **Closure Map orientation + Proxistance** (ADR 0015) — not a physics spacetime canvas. Orientation tags and Coverage are implemented in code; a live-Hub manual QA pass for orientation tagging remains outstanding. Fuller Proxistance navigation UX remains later work.
 
+**Four-axis Closure Map (ADR 0033–0038):** `weight_vector_engine.gd` composes Weight; `multiplane_camera_rig.gd` + `chunk_aggregator.gd` drive Z; `window_of_overton.gd` / `t_axis_timeline.gd` own T + Lever 4 reanchor; `y_axis_stratifier.gd`, `nav_stance.gd`, `proxistance_operator.gd`, and `dual_grid_controller.gd` own Y / Proxistance / dual-grid. `scenes/weight_axis_sandbox.tscn` exercises all four axes against `/stfx-store` Levers 1–2 and `/closure` Levers 3–5.
+
 ---
 
 ## For Synesyn Tools users

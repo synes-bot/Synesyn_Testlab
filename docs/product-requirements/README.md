@@ -17,6 +17,7 @@ copying them.
 | [PRD-READYMADE-EDIT-SESSION](PRD-READYMADE-EDIT-SESSION.md) | ReadyMade edit session | Draft / implementing | 2026-07-10 |
 | [PRD-SYNTREE-CONTEXT-GRAPH](PRD-SYNTREE-CONTEXT-GRAPH.md) | SynTree Context Graph | Implementing | 2026-07-10 |
 | [PRD-SYNAXES-CLOSURE-MAP-ORIENTATION](PRD-SYNAXES-CLOSURE-MAP-ORIENTATION.md) | SynAxes Closure Map orientation tags and coverage | Implementing | 2026-08-07 |
+| [PRD-SYNAXES-CLOSURE-MAP-NAVIGATION](PRD-SYNAXES-CLOSURE-MAP-NAVIGATION.md) | SynAxes four-axis Closure Map navigational system | Draft / implementing (Phase 1 Weight slice) | 2026-12-21 |
 | [PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH](PRD-SYNAXES-NAVIGABLE-DEFAULT-PATH.md) | SynAxes navigable default path (latent reality → holds) | Draft | 2026-08-07 |
 | [PRD-WORKSHOP-CATALYST-CLOSURE-AUDIT](PRD-WORKSHOP-CATALYST-CLOSURE-AUDIT.md) | Workshop Catalyst Closure Audit stage | Draft | 2026-09-05 |
 

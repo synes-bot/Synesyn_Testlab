@@ -43,6 +43,49 @@ class CommitSpec(IndexSpec):
 	metadata: dict = {}
 
 
+class AddressBatchSpec(SeedSpec):
+	row_addrs: List[List[int]] = []
+	col_addrs: List[List[int]] = []
+	pm1: bool = True
+	include_lineage: bool = False
+
+
+class OccupancyWindowSpec(BaseModel):
+	seed_matrix: Optional[List[List[int]]] = None
+	lexicon: str = "ifa_odu"
+	family: str = ""
+	symbols: Optional[List[str]] = None
+	depth: Optional[int] = None
+	row_addrs: Optional[List[List[int]]] = None
+	col_addrs: Optional[List[List[int]]] = None
+	uv: Optional[List[List[float]]] = None
+	level: int = 1
+	prefix_row: List[int] = []
+	prefix_col: List[int] = []
+	base: int = 4
+	sparse: bool = True
+
+
+class ReanchorSpec(BaseModel):
+	parent_closure_id: str
+	parent_content_hash: str
+	parent_address: Optional[dict] = None
+	seed_spec: Optional[dict] = None
+	seed_matrix: Optional[List[List[int]]] = None
+	lexicon: str = "ifa_odu"
+	family: str = ""
+	symbols: Optional[List[str]] = None
+	depth: int = 3
+	reanchored_by: Optional[dict] = None
+
+
+class LineageSpec(SeedSpec):
+	row_addr: List[int] = []
+	col_addr: List[int] = []
+	include_twins: bool = False
+	pm1: bool = True
+
+
 def _resolve(spec: SeedSpec):
 	try:
 		return resolve_seed(
@@ -107,3 +150,85 @@ async def commit(spec: CommitSpec, request: Request):
 	await repo.commit()
 	return {"ok": True, "id": art_id, "artifact_type": built["artifact_type"],
 			"uri": uri, "hash": h, "recipe": built["provenance"]}
+
+
+@router.post("/address/batch")
+async def address_batch(spec: AddressBatchSpec):
+	try:
+		return _service.address_batch(
+			_resolve(spec),
+			spec.row_addrs,
+			spec.col_addrs,
+			pm1=spec.pm1,
+			include_lineage=spec.include_lineage,
+		)
+	except ValueError as exc:
+		raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/occupancy/window")
+async def occupancy_window(spec: OccupancyWindowSpec):
+	seed = None
+	if spec.seed_matrix or spec.family or spec.symbols:
+		seed = _resolve(SeedSpec(
+			seed_matrix=spec.seed_matrix,
+			lexicon=spec.lexicon,
+			family=spec.family,
+			symbols=spec.symbols,
+			depth=int(spec.depth or 0),
+		))
+	try:
+		return _service.occupancy_window(
+			row_addrs=spec.row_addrs,
+			col_addrs=spec.col_addrs,
+			level=spec.level,
+			prefix_row=spec.prefix_row,
+			prefix_col=spec.prefix_col,
+			base=spec.base,
+			sparse=spec.sparse,
+			seed=seed,
+			depth=spec.depth,
+			uv=spec.uv,
+		)
+	except (ValueError, KeyError) as exc:
+		status = 404 if isinstance(exc, KeyError) else 400
+		raise HTTPException(status_code=status, detail=str(exc))
+
+
+@router.post("/reanchor")
+async def reanchor(spec: ReanchorSpec):
+	seed_spec = spec.seed_spec if isinstance(spec.seed_spec, dict) else {}
+	try:
+		seed = resolve_seed(
+			seed_matrix=spec.seed_matrix if spec.seed_matrix is not None else seed_spec.get("seed_matrix"),
+			lexicon=str(seed_spec.get("lexicon", spec.lexicon) or "ifa_odu"),
+			family=str(seed_spec.get("family", spec.family) or ""),
+			symbols=seed_spec.get("symbols", spec.symbols),
+		)
+		depth = int(seed_spec.get("depth", spec.depth))
+		return _service.reanchor(
+			parent_closure_id=spec.parent_closure_id,
+			parent_content_hash=spec.parent_content_hash,
+			seed=seed,
+			depth=depth,
+			parent_address=spec.parent_address,
+			reanchored_by=spec.reanchored_by,
+		)
+	except KeyError as exc:
+		raise HTTPException(status_code=404, detail=str(exc))
+	except ValueError as exc:
+		raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/lineage")
+async def lineage(spec: LineageSpec):
+	try:
+		return _service.lineage(
+			_resolve(spec),
+			spec.row_addr,
+			spec.col_addr,
+			include_twins=spec.include_twins,
+			pm1=spec.pm1,
+		)
+	except ValueError as exc:
+		raise HTTPException(status_code=400, detail=str(exc))
