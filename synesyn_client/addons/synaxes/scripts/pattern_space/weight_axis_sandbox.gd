@@ -35,6 +35,9 @@ const SandboxVisualsScript = preload(
 const AxisProjectionScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/axis_projection.gd"
 )
+const GameNavPrototypeScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/game_nav_prototype.gd"
+)
 const SynAxesThemeScript = preload("res://scripts/synaxes_theme.gd")
 const SandboxHudControllerScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/sandbox_hud_controller.gd"
@@ -129,6 +132,8 @@ var _corpus: Node = null
 var _sense: Node = null
 var _rationale_for_closure_id: String = ""
 var _listed_by_id: Dictionary = {}
+var _nav_proto: RefCounted = GameNavPrototypeScript.new()
+var _last_camera_target: Vector3 = Vector3.ZERO
 
 func _ready() -> void:
 	_stance = NavStanceScript.default_stance()
@@ -265,10 +270,10 @@ func _process(delta: float) -> void:
 		_morph_t = clampf(_morph_t + delta * 0.35, 0.0, 1.0)
 	else:
 		_morph_t = 0.0
+	_nav_proto.tick_thrum(delta)
 	if _proj_blend < 1.0:
 		_proj_blend = clampf(_proj_blend + delta / 0.35, 0.0, 1.0)
-		var eased: float = 1.0 - pow(1.0 - _proj_blend, 3.0)
-		_apply_projected_positions(eased)
+		_apply_projected_positions(_proj_blend)
 		if _proj_blend >= 1.0:
 			_rebuild_visuals()
 	_apply_camera()
@@ -664,9 +669,14 @@ func get_projection() -> Dictionary:
 
 func set_projection(h_axis: String, v_axis: String, instant: bool = false) -> void:
 	var pair: Dictionary = AxisProjectionScript.normalize_pair(h_axis, v_axis)
+	var old_h: String = _proj_h
+	var old_v: String = _proj_v
 	_capture_projection_from()
 	_proj_h = str(pair.get("h_axis", AxisProjectionScript.AXIS_T))
 	_proj_v = str(pair.get("v_axis", AxisProjectionScript.AXIS_Y))
+	_nav_proto.begin_projection_snap(old_h, old_v, _proj_h, _proj_v)
+	_nav_proto.record_checkpoint(GameNavPrototypeScript.CP_EXPLORED_REGION, "Projection %s×%s" % [_proj_h, _proj_v], {"h_axis": _proj_h, "v_axis": _proj_v})
+	_nav_proto.push_breadcrumb("projection", "%s×%s" % [_proj_h, _proj_v], _capture_nav_snapshot())
 	_proj_preset = ""
 	_capture_projection_to()
 	if instant:
@@ -680,9 +690,14 @@ func set_projection(h_axis: String, v_axis: String, instant: bool = false) -> vo
 
 func apply_projection_preset(preset_id: String, instant: bool = false) -> void:
 	var pair: Dictionary = AxisProjectionScript.preset_pair(preset_id)
+	var old_h: String = _proj_h
+	var old_v: String = _proj_v
 	_capture_projection_from()
 	_proj_h = str(pair.get("h_axis", AxisProjectionScript.AXIS_T))
 	_proj_v = str(pair.get("v_axis", AxisProjectionScript.AXIS_Y))
+	_nav_proto.begin_projection_snap(old_h, old_v, _proj_h, _proj_v)
+	_nav_proto.record_checkpoint(GameNavPrototypeScript.CP_EXPLORED_REGION, "Preset %s" % preset_id, {"h_axis": _proj_h, "v_axis": _proj_v, "preset": preset_id})
+	_nav_proto.push_breadcrumb("projection", "Preset %s" % preset_id, _capture_nav_snapshot())
 	_proj_preset = str(pair.get("preset", AxisProjectionScript.PRESET_MULTIPLANE))
 	_capture_projection_to()
 	if instant:
@@ -719,7 +734,7 @@ func _apply_projected_positions(blend: float) -> void:
 			continue
 		var from_pos: Vector3 = _proj_from_by_id.get(key, node.position)
 		var to_pos: Vector3 = _proj_to_by_id.get(key, node.position)
-		node.position = from_pos.lerp(to_pos, blend)
+		node.position = _nav_proto.sample_snap_node_position(from_pos, to_pos, blend)
 
 func _draw_dual_tension_ghosts() -> void:
 	if str(_stance.get("grid_mode", "")) != NavStanceScript.GRID_DUAL_TENSION:
@@ -817,6 +832,8 @@ func _set_audit_lens(pressed: bool) -> void:
 
 func select_closure(closure_id: String) -> void:
 	_selected_closure_id = String(closure_id).strip_edges()
+	if not _selected_closure_id.is_empty():
+		_nav_proto.record_checkpoint(GameNavPrototypeScript.CP_ATTRIBUTED_CLOSURE, "Inspected %s" % _selected_closure_id, {"closure_id": _selected_closure_id})
 	_overton = WindowOfOvertonScript.set_preview(_overton, _selected_closure_id)
 	_update_inspector(get_weight(_selected_closure_id))
 	if _sense and not _selected_closure_id.is_empty():
@@ -1071,17 +1088,28 @@ func _commit_ascription(
 		"payload": payload,
 		"rationale": rationale,
 	}
+	var existing_pre: Array = _ascriptions_by_id.get(closure_id, []) if typeof(_ascriptions_by_id.get(closure_id, [])) == TYPE_ARRAY else []
+	var pre_edit_online: Dictionary = _capture_nav_snapshot()
+	pre_edit_online["edit_closure_id"] = closure_id
+	pre_edit_online["pre_edit_ascriptions"] = existing_pre.duplicate(true)
 	if hub != null and hub.has_method("stfx_store_post_ascription"):
+		_nav_proto.push_breadcrumb("pre_edit", "Before %s on %s" % [kind, closure_id], pre_edit_online)
 		var result: Dictionary = await hub.stfx_store_post_ascription(closure_id, body)
 		if not bool(result.get("ok", false)):
 			if _status_label:
 				_status_label.text = "Ascription failed: %s" % str(result.get("error", result.get("detail", "unknown")))
 			return
-		override_committed.emit(closure_id, result.get("record", {}) if typeof(result.get("record", {})) == TYPE_DICTIONARY else {})
+		var rec: Dictionary = result.get("record", {}) if typeof(result.get("record", {})) == TYPE_DICTIONARY else {}
+		override_committed.emit(closure_id, rec)
 		# Refresh only the updated closure — never wipe the live canvas corpus.
 		await refresh_closure_ids([closure_id])
 		select_closure(closure_id)
-		weight_updated.emit(closure_id, get_weight(closure_id))
+		_nav_proto.clear_pending_edit_delta(closure_id)
+		var online_w: Dictionary = get_weight(closure_id)
+		var online_m: float = float((online_w.get("effective", {}) as Dictionary).get("magnitude", 0.0))
+		_nav_proto.record_checkpoint(GameNavPrototypeScript.CP_COMMITTED_EDIT, "Committed %s on %s" % [kind, closure_id], {"closure_id": closure_id, "kind": kind, "effective_magnitude": online_m})
+		_nav_proto.mark_current_session_attribution(closure_id, online_m, rationale, str(rec.get("ascription_id", "")))
+		weight_updated.emit(closure_id, online_w)
 		return
 	# Offline / fixture mode: append locally.
 	var local_record := {
@@ -1093,6 +1121,10 @@ func _commit_ascription(
 		"created_at": Time.get_datetime_string_from_system(true, true),
 	}
 	var existing: Array = _ascriptions_by_id.get(closure_id, []) if typeof(_ascriptions_by_id.get(closure_id, [])) == TYPE_ARRAY else []
+	var pre_edit_snap: Dictionary = _capture_nav_snapshot()
+	pre_edit_snap["edit_closure_id"] = closure_id
+	pre_edit_snap["pre_edit_ascriptions"] = existing.duplicate(true)
+	_nav_proto.push_breadcrumb("pre_edit", "Before %s on %s" % [kind, closure_id], pre_edit_snap)
 	existing.append(local_record)
 	_ascriptions_by_id[closure_id] = existing
 	var signals: Dictionary = _signals_by_id.get(closure_id, {}) if typeof(_signals_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
@@ -1103,8 +1135,13 @@ func _commit_ascription(
 	)
 	_rebuild_visuals()
 	select_closure(closure_id)
+	_nav_proto.clear_pending_edit_delta(closure_id)
+	var updated_w: Dictionary = get_weight(closure_id)
+	var eff_m: float = float((updated_w.get("effective", {}) as Dictionary).get("magnitude", 0.0))
+	_nav_proto.record_checkpoint(GameNavPrototypeScript.CP_COMMITTED_EDIT, "Committed %s on %s" % [kind, closure_id], {"closure_id": closure_id, "kind": kind, "effective_magnitude": eff_m})
+	_nav_proto.mark_current_session_attribution(closure_id, eff_m, rationale, str(local_record.get("ascription_id", "")))
 	override_committed.emit(closure_id, local_record)
-	weight_updated.emit(closure_id, get_weight(closure_id))
+	weight_updated.emit(closure_id, updated_w)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1177,15 +1214,125 @@ func _drill_into_entity(entity: Dictionary) -> void:
 			# Singular grain: collapse + signals already hydrated for Weight inspector.
 			await hub.closure_collapse(0, _seed_spec, int(_seed_spec.get("depth", 3)))
 
-func _apply_camera() -> void:
-	if _camera == null:
-		return
-	# Passive T/Y scrub pans the look target; match AxisProjection planar spans.
-	var target := Vector3(
+func get_game_nav_prototype() -> RefCounted:
+	return _nav_proto
+
+func get_camera_pose() -> Dictionary:
+	return {
+		"position": _camera.position if _camera else Vector3.ZERO,
+		"target": _last_camera_target,
+		"orbit_yaw": _orbit_yaw,
+		"orbit_pitch": _orbit_pitch,
+		"orbit_radius": _orbit_radius,
+	}
+
+func set_hovered_closure(closure_id: String) -> Dictionary:
+	_nav_proto.set_hovered_closure(closure_id)
+	return get_closure_feedback(closure_id)
+
+func set_pending_edit_magnitude(closure_id: String, pending_magnitude: float) -> Dictionary:
+	var w: Dictionary = get_weight(closure_id)
+	var eff: Dictionary = w.get("effective", {}) if typeof(w.get("effective", {})) == TYPE_DICTIONARY else {}
+	var current_m: float = float(eff.get("magnitude", 0.0))
+	_nav_proto.set_pending_edit_delta(closure_id, pending_magnitude - current_m)
+	return get_closure_feedback(closure_id)
+
+func get_closure_feedback(closure_id: String) -> Dictionary:
+	return _nav_proto.evaluate_closure_feedback(closure_id, _signals_by_id.get(closure_id, {}))
+
+func get_epistemic_checkpoints() -> Dictionary:
+	return _nav_proto.get_epistemic_checkpoints()
+
+func pin_closure_for_comparison(closure_id: String) -> Dictionary:
+	_nav_proto.pin_closure(closure_id)
+	_nav_proto.record_checkpoint(GameNavPrototypeScript.CP_ATTRIBUTED_CLOSURE, "Pinned %s" % closure_id, {"closure_id": closure_id})
+	return get_comparison_state()
+
+func unpin_closure_for_comparison(closure_id: String) -> Dictionary:
+	_nav_proto.unpin_closure(closure_id)
+	return get_comparison_state()
+
+func get_comparison_state() -> Dictionary:
+	return _nav_proto.build_comparison_payload(_weights_by_id, _signals_by_id)
+
+func _capture_nav_snapshot() -> Dictionary:
+	return {
+		"h_axis": _proj_h,
+		"v_axis": _proj_v,
+		"preset": _proj_preset,
+		"t_offset": float(_stance.get("t_offset", 0.0)),
+		"y_stratum": float(_stance.get("y_stratum", 0.0)),
+		"z_scale": float(_rig.z_scale) if _rig else float(_stance.get("z_scale", 0.55)),
+		"orbit_yaw": _orbit_yaw,
+		"orbit_pitch": _orbit_pitch,
+		"orbit_radius": _orbit_radius,
+	}
+
+func record_navigation_breadcrumb(label: String = "nav") -> Dictionary:
+	return _nav_proto.push_breadcrumb("navigation", label, _capture_nav_snapshot())
+
+func rewind_to_breadcrumb(index: int) -> Dictionary:
+	var bc: Dictionary = _nav_proto.get_breadcrumb(index)
+	if bc.is_empty():
+		return {"ok": false, "error": "invalid_index"}
+	var snap: Dictionary = bc.get("snapshot", {})
+	_stance = NavStanceScript.with_updates(_stance, {
+		"t_offset": float(snap.get("t_offset", 0.0)),
+		"y_stratum": float(snap.get("y_stratum", 0.0)),
+		"z_scale": float(snap.get("z_scale", 0.55)),
+	})
+	if _rig:
+		_rig.set_z_scale(float(snap.get("z_scale", 0.55)), false)
+	_orbit_yaw = float(snap.get("orbit_yaw", _orbit_yaw))
+	_orbit_pitch = float(snap.get("orbit_pitch", _orbit_pitch))
+	_orbit_radius = float(snap.get("orbit_radius", _orbit_radius))
+	var edit_cid: String = str(snap.get("edit_closure_id", ""))
+	if not edit_cid.is_empty() and snap.has("pre_edit_ascriptions"):
+		var restored: Array = (snap.get("pre_edit_ascriptions", []) as Array).duplicate(true)
+		_ascriptions_by_id[edit_cid] = restored
+		var sigs: Dictionary = _signals_by_id.get(edit_cid, {})
+		var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(restored)
+		var quarantined: bool = WeightVectorEngineScript.is_human_quarantined_from_ascriptions(restored)
+		_weights_by_id[edit_cid] = WeightVectorEngineScript.compute_from_signals(sigs, {}, active, quarantined)
+		_nav_proto.clear_pending_edit_delta(edit_cid)
+	_proj_h = str(snap.get("h_axis", _proj_h))
+	_proj_v = str(snap.get("v_axis", _proj_v))
+	_proj_preset = str(snap.get("preset", _proj_preset))
+	_proj_blend = 1.0
+	_rebuild_visuals()
+	_refresh_axis_labels()
+	_apply_camera()
+	return {"ok": true, "index": index, "kind": str(bc.get("kind", "")), "label": str(bc.get("label", ""))}
+
+func save_session_memory(memory_path: String = "") -> Dictionary:
+	var target_path: String = memory_path if not memory_path.is_empty() else GameNavPrototypeScript.DEFAULT_SESSION_MEMORY_PATH
+	return _nav_proto.save_session_memory(get_projection(), target_path)
+
+func load_session_memory(memory_path: String = "") -> Dictionary:
+	var target_path: String = memory_path if not memory_path.is_empty() else GameNavPrototypeScript.DEFAULT_SESSION_MEMORY_PATH
+	var res: Dictionary = _nav_proto.load_session_memory(target_path)
+	if bool(res.get("ok", false)):
+		var lp: Dictionary = res.get("last_projection", {})
+		if typeof(lp) == TYPE_DICTIONARY and not lp.is_empty():
+			var preset: String = str(lp.get("preset", ""))
+			if not preset.is_empty():
+				apply_projection_preset(preset, true)
+			else:
+				set_projection(str(lp.get("h_axis", _proj_h)), str(lp.get("v_axis", _proj_v)), true)
+	return res
+
+func _baseline_camera_target() -> Vector3:
+	return Vector3(
 		float(_stance.get("t_offset", 0.0)) * AxisProjectionScript.SPAN_H,
 		float(_stance.get("y_stratum", 0.0)) * AxisProjectionScript.SPAN_V,
 		0.0
 	)
+
+func _apply_camera() -> void:
+	if _camera == null:
+		return
+	var target: Vector3 = _baseline_camera_target() + _nav_proto.sample_snap_camera_offset(_proj_blend)
+	_last_camera_target = target
 	var offset := Vector3(
 		sin(_orbit_yaw) * cos(_orbit_pitch),
 		sin(_orbit_pitch) * -1.0,
