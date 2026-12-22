@@ -51,6 +51,9 @@ const SandboxHubBridgeScript = preload(
 const SandboxCorpusLoaderScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/sandbox_corpus_loader.gd"
 )
+const SandboxAscriptionActionsScript = preload(
+	"res://addons/synaxes/scripts/pattern_space/sandbox_ascription_actions.gd"
+)
 const SandboxSensemakingBridgeScript = preload(
 	"res://addons/synaxes/scripts/pattern_space/sandbox_sensemaking_bridge.gd"
 )
@@ -988,160 +991,24 @@ func _layout_overlay_poles(drawer_open: bool) -> void:
 
 
 func _on_override_pressed() -> void:
-	if _selected_closure_id.is_empty():
-		return
-	var weight: Dictionary = get_weight(_selected_closure_id)
-	if weight.is_empty():
-		return
-	if not bool(weight.get("can_override", false)):
-		var reason: String = "Hard ADR 0016 exclusion blocks weight override."
-		override_rejected.emit(_selected_closure_id, reason)
-		if _status_label:
-			_status_label.text = reason
-		return
-	var rationale: String = String(_rationale_edit.text).strip_edges() if _rationale_edit else ""
-	if rationale.is_empty():
-		if _status_label:
-			_status_label.text = "Rationale is required for human ascription."
-		return
-	var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
-	var magnitude: float = float(_magnitude_slider.value) if _magnitude_slider else float(provisional.get("magnitude", 0.0))
-	var payload: Dictionary = WeightVectorEngineScript.build_override_payload(
-		magnitude, provisional, WeightVectorEngineScript.MODE_HUMAN_OVERRIDE
-	)
-	await _commit_ascription(
-		_selected_closure_id,
-		WeightVectorEngineScript.KIND_WEIGHT_OVERRIDE,
-		payload,
-		rationale
-	)
+	await SandboxAscriptionActionsScript.override_pressed(self)
+
 
 func _on_quarantine_pressed() -> void:
-	if _selected_closure_id.is_empty():
-		return
-	var weight: Dictionary = get_weight(_selected_closure_id)
-	if not bool(weight.get("can_quarantine", false)):
-		if _status_label:
-			_status_label.text = "Only admissible closures can be manually quarantined."
-		return
-	var rationale: String = String(_rationale_edit.text).strip_edges() if _rationale_edit else ""
-	if rationale.is_empty():
-		if _status_label:
-			_status_label.text = "Rationale is required to quarantine."
-		return
-	await _commit_ascription(
-		_selected_closure_id,
-		WeightVectorEngineScript.KIND_QUARANTINE,
-		WeightVectorEngineScript.build_quarantine_payload(WeightVectorEngineScript.MODE_HUMAN_QUARANTINE),
-		rationale
-	)
+	await SandboxAscriptionActionsScript.quarantine_pressed(self)
 
 
 func _on_release_quarantine_pressed() -> void:
-	if _selected_closure_id.is_empty():
-		return
-	var weight: Dictionary = get_weight(_selected_closure_id)
-	if not bool(weight.get("can_release_quarantine", false)):
-		if _status_label:
-			_status_label.text = "Only human-quarantined closures can be restored."
-		return
-	var rationale: String = String(_rationale_edit.text).strip_edges() if _rationale_edit else ""
-	if rationale.is_empty():
-		rationale = "Restore from human quarantine."
-	await _commit_ascription(
-		_selected_closure_id,
-		WeightVectorEngineScript.KIND_QUARANTINE,
-		WeightVectorEngineScript.build_quarantine_payload(WeightVectorEngineScript.MODE_RELEASE_QUARANTINE),
-		rationale
-	)
+	await SandboxAscriptionActionsScript.release_quarantine_pressed(self)
 
 
 func _on_revert_pressed() -> void:
-	if _selected_closure_id.is_empty():
-		return
-	var weight: Dictionary = get_weight(_selected_closure_id)
-	if weight.is_empty() or not bool(weight.get("can_override", false)):
-		return
-	var provisional: Dictionary = weight.get("provisional", {}) if typeof(weight.get("provisional", {})) == TYPE_DICTIONARY else {}
-	var payload: Dictionary = WeightVectorEngineScript.build_override_payload(
-		float(provisional.get("magnitude", 0.0)),
-		provisional,
-		WeightVectorEngineScript.MODE_RELEASE_PROVISIONAL
-	)
-	var rationale: String = "Release human override; restore provisional Weight."
-	await _commit_ascription(
-		_selected_closure_id,
-		WeightVectorEngineScript.KIND_WEIGHT_OVERRIDE,
-		payload,
-		rationale
-	)
+	await SandboxAscriptionActionsScript.revert_pressed(self)
 
-func _commit_ascription(
-	closure_id: String,
-	kind: String,
-	payload: Dictionary,
-	rationale: String
-) -> void:
-	var body := {
-		"kind": kind,
-		"by": {"kind": "person", "id": actor_id, "label": actor_label},
-		"payload": payload,
-		"rationale": rationale,
-	}
-	var existing_pre: Array = _ascriptions_by_id.get(closure_id, []) if typeof(_ascriptions_by_id.get(closure_id, [])) == TYPE_ARRAY else []
-	var pre_edit_online: Dictionary = _capture_nav_snapshot()
-	pre_edit_online["edit_closure_id"] = closure_id
-	pre_edit_online["pre_edit_ascriptions"] = existing_pre.duplicate(true)
-	if hub != null and hub.has_method("stfx_store_post_ascription"):
-		_nav_proto.push_breadcrumb("pre_edit", "Before %s on %s" % [kind, closure_id], pre_edit_online)
-		var result: Dictionary = await hub.stfx_store_post_ascription(closure_id, body)
-		if not bool(result.get("ok", false)):
-			if _status_label:
-				_status_label.text = "Ascription failed: %s" % str(result.get("error", result.get("detail", "unknown")))
-			return
-		var rec: Dictionary = result.get("record", {}) if typeof(result.get("record", {})) == TYPE_DICTIONARY else {}
-		override_committed.emit(closure_id, rec)
-		# Refresh only the updated closure — never wipe the live canvas corpus.
-		await refresh_closure_ids([closure_id])
-		select_closure(closure_id)
-		_nav_proto.clear_pending_edit_delta(closure_id)
-		var online_w: Dictionary = get_weight(closure_id)
-		var online_m: float = float((online_w.get("effective", {}) as Dictionary).get("magnitude", 0.0))
-		_nav_proto.record_checkpoint(GameNavPrototypeScript.CP_COMMITTED_EDIT, "Committed %s on %s" % [kind, closure_id], {"closure_id": closure_id, "kind": kind, "effective_magnitude": online_m})
-		_nav_proto.mark_current_session_attribution(closure_id, online_m, rationale, str(rec.get("ascription_id", "")))
-		weight_updated.emit(closure_id, online_w)
-		return
-	# Offline / fixture mode: append locally.
-	var local_record := {
-		"ascription_id": "asc_local_%d" % Time.get_unix_time_from_system(),
-		"kind": kind,
-		"by": body["by"],
-		"payload": payload,
-		"rationale": rationale,
-		"created_at": Time.get_datetime_string_from_system(true, true),
-	}
-	var existing: Array = _ascriptions_by_id.get(closure_id, []) if typeof(_ascriptions_by_id.get(closure_id, [])) == TYPE_ARRAY else []
-	var pre_edit_snap: Dictionary = _capture_nav_snapshot()
-	pre_edit_snap["edit_closure_id"] = closure_id
-	pre_edit_snap["pre_edit_ascriptions"] = existing.duplicate(true)
-	_nav_proto.push_breadcrumb("pre_edit", "Before %s on %s" % [kind, closure_id], pre_edit_snap)
-	existing.append(local_record)
-	_ascriptions_by_id[closure_id] = existing
-	var signals: Dictionary = _signals_by_id.get(closure_id, {}) if typeof(_signals_by_id.get(closure_id, {})) == TYPE_DICTIONARY else {}
-	var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(existing)
-	var quarantined: bool = WeightVectorEngineScript.is_human_quarantined_from_ascriptions(existing)
-	_weights_by_id[closure_id] = WeightVectorEngineScript.compute_from_signals(
-		signals, {}, active, quarantined
-	)
-	_rebuild_visuals()
-	select_closure(closure_id)
-	_nav_proto.clear_pending_edit_delta(closure_id)
-	var updated_w: Dictionary = get_weight(closure_id)
-	var eff_m: float = float((updated_w.get("effective", {}) as Dictionary).get("magnitude", 0.0))
-	_nav_proto.record_checkpoint(GameNavPrototypeScript.CP_COMMITTED_EDIT, "Committed %s on %s" % [kind, closure_id], {"closure_id": closure_id, "kind": kind, "effective_magnitude": eff_m})
-	_nav_proto.mark_current_session_attribution(closure_id, eff_m, rationale, str(local_record.get("ascription_id", "")))
-	override_committed.emit(closure_id, local_record)
-	weight_updated.emit(closure_id, updated_w)
+
+func _commit_ascription(closure_id: String, kind: String, payload: Dictionary, rationale: String) -> void:
+	await SandboxAscriptionActionsScript.commit_ascription(self, closure_id, kind, payload, rationale)
+
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1272,37 +1139,7 @@ func record_navigation_breadcrumb(label: String = "nav") -> Dictionary:
 	return _nav_proto.push_breadcrumb("navigation", label, _capture_nav_snapshot())
 
 func rewind_to_breadcrumb(index: int) -> Dictionary:
-	var bc: Dictionary = _nav_proto.get_breadcrumb(index)
-	if bc.is_empty():
-		return {"ok": false, "error": "invalid_index"}
-	var snap: Dictionary = bc.get("snapshot", {})
-	_stance = NavStanceScript.with_updates(_stance, {
-		"t_offset": float(snap.get("t_offset", 0.0)),
-		"y_stratum": float(snap.get("y_stratum", 0.0)),
-		"z_scale": float(snap.get("z_scale", 0.55)),
-	})
-	if _rig:
-		_rig.set_z_scale(float(snap.get("z_scale", 0.55)), false)
-	_orbit_yaw = float(snap.get("orbit_yaw", _orbit_yaw))
-	_orbit_pitch = float(snap.get("orbit_pitch", _orbit_pitch))
-	_orbit_radius = float(snap.get("orbit_radius", _orbit_radius))
-	var edit_cid: String = str(snap.get("edit_closure_id", ""))
-	if not edit_cid.is_empty() and snap.has("pre_edit_ascriptions"):
-		var restored: Array = (snap.get("pre_edit_ascriptions", []) as Array).duplicate(true)
-		_ascriptions_by_id[edit_cid] = restored
-		var sigs: Dictionary = _signals_by_id.get(edit_cid, {})
-		var active: Dictionary = WeightVectorEngineScript.active_weight_override_from_ascriptions(restored)
-		var quarantined: bool = WeightVectorEngineScript.is_human_quarantined_from_ascriptions(restored)
-		_weights_by_id[edit_cid] = WeightVectorEngineScript.compute_from_signals(sigs, {}, active, quarantined)
-		_nav_proto.clear_pending_edit_delta(edit_cid)
-	_proj_h = str(snap.get("h_axis", _proj_h))
-	_proj_v = str(snap.get("v_axis", _proj_v))
-	_proj_preset = str(snap.get("preset", _proj_preset))
-	_proj_blend = 1.0
-	_rebuild_visuals()
-	_refresh_axis_labels()
-	_apply_camera()
-	return {"ok": true, "index": index, "kind": str(bc.get("kind", "")), "label": str(bc.get("label", ""))}
+	return SandboxAscriptionActionsScript.rewind_to_breadcrumb(self, index)
 
 func save_session_memory(memory_path: String = "") -> Dictionary:
 	var target_path: String = memory_path if not memory_path.is_empty() else GameNavPrototypeScript.DEFAULT_SESSION_MEMORY_PATH
